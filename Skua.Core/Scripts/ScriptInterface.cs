@@ -6,6 +6,7 @@ using Skua.Core.Interfaces.Services;
 using Skua.Core.Messaging;
 using Skua.Core.Models;
 using Skua.Core.Models.Items;
+using Skua.Core.Services;
 using Skua.Core.Threading;
 using Skua.Core.Utils;
 using System.Diagnostics;
@@ -27,6 +28,7 @@ public class ScriptInterface : IScriptInterface, IScriptInterfaceManager, IDispo
     private readonly ILogService _logger;
     private readonly IDialogService _dialogService;
     private readonly ISettingsService _settingsService;
+    private readonly GameFileWatch _gameFile = new(HttpClients.GetAQContent);
     private bool _playerDead;
 
     // Only treat socket loss as an unexpected disconnect after authentication has succeeded.
@@ -385,6 +387,7 @@ public class ScriptInterface : IScriptInterface, IScriptInterfaceManager, IDispo
             {
                 Flash.Call("catchPackets");
                 catching = true;
+                _ = WarnIfGameOutdatedAsync(); // once per login
             }
 
             if (state > 0)
@@ -544,11 +547,29 @@ public class ScriptInterface : IScriptInterface, IScriptInterfaceManager, IDispo
 
     private readonly ConditionalWeakTable<IHandler, StrongBox<string>> _handlerKeys = new();
 
+    private async Task WarnIfGameOutdatedAsync()
+    {
+        try
+        {
+            if (!await _gameFile.IsOutdatedAsync().ConfigureAwait(false))
+                return;
+
+            const string message = "SwordShine was updated after this client loaded the game. Close and reopen the client to get the new version; logging in again is not enough.";
+            _logger.ScriptLog($"[Update] {message}");
+            Flash.CallGameFunction("chatF.pushMsg", "server", message, "SERVER", "", 0);
+        }
+        catch (Exception ex)
+        {
+            Trace.WriteLine($"Could not warn about the game update: {ex.Message}");
+        }
+    }
+
     private void HandleFlashCall(string name, object[]? args)
     {
         switch (name)
         {
             case "pre-load":
+                _gameFile.GameLoading();
                 Schedule(1000, _ =>
                 {
                     try

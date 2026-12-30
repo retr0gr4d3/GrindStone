@@ -406,14 +406,21 @@ internal class Options
     private static string GetGameOptionDescription(string binding) =>
         GameOptionDescriptions.TryGetValue(binding, out string? desc) ? desc : string.Empty;
 
+    // Without a colour of its own the name goes back to the one the server gave it.
+    private static void SetNameColor(int? color)
+    {
+        IFlashUtil flash = Ioc.Default.GetRequiredService<IFlashUtil>();
+        flash.SetGameObject("world.myAvatar.pMC.pname.ti.textColor", color ?? NameColors.FromServer(flash));
+    }
+
     internal static GameOptionsViewModel CreateGameOptions(IServiceProvider s)
     {
         IScriptOption scriptOpt = s.GetService<IScriptOption>()!;
 
         List<DisplayOptionItemViewModelBase> options = new()
         {
-            new CommandOptionItemViewModel<bool>("Upgrade Name Colour", "Display your character name in upgrade/member blue colour", "1", CreateBoolCommand(b => Ioc.Default.GetRequiredService<IFlashUtil>().SetGameObject("world.myAvatar.pMC.pname.ti.textColor", b ? 0x8CD5FF : 0xFFFFFF))),
-            new CommandOptionItemViewModel<bool>("Staff Name Colour", "Display your character name in staff/moderator gold colour", "1", CreateBoolCommand(b => Ioc.Default.GetRequiredService<IFlashUtil>().SetGameObject("world.myAvatar.pMC.pname.ti.textColor", b ? 0xFECB38 : 0xFFFFFF))),
+            new CommandOptionItemViewModel<bool>("Upgrade Name Colour", "Display your character name in upgrade/member blue colour", "1", CreateBoolCommand(b => SetNameColor(b ? NameColors.Upgraded : null))),
+            new CommandOptionItemViewModel<bool>("Staff Name Colour", "Display your character name in staff/moderator gold colour", "1", CreateBoolCommand(b => SetNameColor(b ? NameColors.Staff : null))),
             new CommandOptionItemViewModel<IRelayCommand>("Reload Map", "Reloads the current map room to refresh monsters and clear stuck states", "4", new RelayCommand(Ioc.Default.GetRequiredService<IScriptMap>().Reload)) { ActionText = "Reload" }
         };
 
