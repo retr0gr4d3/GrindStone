@@ -1,6 +1,6 @@
 # GrindStone
 
-GrindStone is the desktop client for [SwordShine](https://swordshine.online), made for its players by a SwordShine developer. It runs the game, lets you play several accounts side by side, and can automate the grind with scripts.
+GrindStone is the utility client for [SwordShine](https://swordshine.online), made for its players by a SwordShine developer. It runs the game, lets you play several accounts side by side, and can automate the grind with scripts.
 
 **[Download the latest release](https://github.com/retr0gr4d3/GrindStone/releases)** for Windows or Linux.
 
@@ -148,11 +148,4 @@ The projects are still named `Skua.*` inside, because scripts and plugins refer 
 - [FFDec](https://github.com/jindrapetrik/jpexs-decompiler), which Omniscope uses to read game files, is under the GPL-3.0 and its library under the LGPL-3.0. Licence texts are in `FFDec\lib`.
 
 **Credits**
-- [Retr0gr4d3](https://github.com/Retr0gr4d3): GrindStone
-- [Skua](https://github.com/auqw/skua) and its [Scripts](https://github.com/auqw/Scripts) contributors: the original client, the Core scripts, the script generators and the class skill sets
-- [ArrowDev](https://github.com/ArrowDev123/Skua): the early Avalonia port
-- l0newolf12: ButlerV5
-- Lord Exelot: Cosmetics, with Retr0gr4d3
-- stinxts: much of the 2.1.7 work
-
-GrindStone is developed with the help of AI tools.
+- retr0gr4d3, wtffidy, sharpthenightmare, arrowdev, ninjaxz, l0newolf12 and the rest of the skua crew.
