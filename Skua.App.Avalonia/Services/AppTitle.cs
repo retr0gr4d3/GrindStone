@@ -8,7 +8,7 @@ namespace Skua.App.Avalonia.Services;
 /// <summary>The text of the main windows' title bars.</summary>
 public static class AppTitle
 {
-    public const string Name = "GrindStone 1.0.0";
+    public const string Name = "GrindStone 1.0.1";
 
     private static DateTime s_settingsRead = DateTime.MinValue;
 
