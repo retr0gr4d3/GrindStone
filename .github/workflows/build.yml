@@ -1,0 +1,178 @@
+name: Build GrindStone
+
+on:
+  push:
+    branches:
+      - main
+      - feature/advanced-stats-metrics
+      - feature/client-intelligence-suite
+      - feature/avalonia-12-modernization
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+# The game players come from the player jobs; a missing one is an error instead of an hour of building it again.
+env:
+  SkuaPlayerPrebuilt: 'true'
+
+jobs:
+  player:
+    name: Game player (x64)
+    uses: ./.github/workflows/player.yml
+    with:
+      arch: x64
+
+  player-arm64:
+    name: Game player (ARM64)
+    uses: ./.github/workflows/player.yml
+    with:
+      arch: arm64
+
+  build:
+    needs: [player, player-arm64]
+    # Also when one player failed: that only stops the build it belongs to.
+    if: ${{ !cancelled() }}
+    name: Build solution (.NET 10 / Windows ${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x64, runner: windows-latest }
+          - { arch: arm64, runner: windows-11-arm }
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Get the game player
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          pattern: player-windows*
+          path: player
+          merge-multiple: true
+
+      - name: Set up Java 8 for Apache Flex
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: temurin
+          java-version: '8'
+          architecture: x64 # there is no Java 8 for Windows on Arm; it emulates this one
+
+      - name: Install Apache Flex SDK
+        shell: pwsh
+        run: ./Skua.AS3/Setup-Flex.ps1
+
+      - name: Install .NET 10 SDK
+        uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Show .NET SDK
+        run: dotnet --info
+
+      - name: Restore solution
+        run: dotnet restore Skua.sln
+
+      - name: Build solution
+        run: dotnet build Skua.sln --configuration Release --no-restore --verbosity minimal
+
+      - name: Run tests
+        run: dotnet test Skua.Tests/Skua.Tests.csproj --configuration Release --no-build --verbosity minimal
+
+      - name: Package client and verify OMNISCOPE and portable Java
+        shell: pwsh
+        run: |
+          ./BuildTools/package-build.ps1
+          $appPath = Join-Path $PWD "Build/GrindStone.exe"
+          $arch = ./BuildTools/Get-ExeArchitecture.ps1 -Path $appPath
+          if ($arch -ne '${{ matrix.arch }}') { throw "GrindStone.exe was built for $arch, not ${{ matrix.arch }}." }
+          $managerPath = Join-Path $PWD "Build/GrindStone.Manager.exe"
+          $swfPath = Join-Path $PWD "Build/skua.swf"
+          $sourceSwfPath = Join-Path $PWD "Skua.AS3/skua/bin/skua.swf"
+          $appSwfPath = Join-Path $PWD "Skua.App.Avalonia/bin/Release/net10.0-windows/skua.swf"
+          foreach ($requiredPath in @($appPath, $managerPath, $swfPath, $sourceSwfPath, $appSwfPath)) {
+            if (-not (Test-Path $requiredPath)) {
+              throw "A required client package file is missing: $requiredPath"
+            }
+          }
+          $pluginPath = Join-Path $PWD "Build/plugins/Skua.Plugin.Omniscope.dll"
+          if (-not (Test-Path $pluginPath)) {
+            throw "OMNISCOPE was not included in the packaged client: $pluginPath"
+          }
+          $javaPath = Join-Path $PWD "Build/FFDec/Runtime/bin/java.exe"
+          if (-not (Test-Path $javaPath)) {
+            throw "The private FFDec Java runtime was not included in the packaged client: $javaPath"
+          }
+          $javaStdOut = Join-Path $env:RUNNER_TEMP "ffdec-java-version.stdout.txt"
+          $javaStdErr = Join-Path $env:RUNNER_TEMP "ffdec-java-version.stderr.txt"
+          $javaProcess = Start-Process -FilePath $javaPath -ArgumentList "-version" -Wait -PassThru -NoNewWindow -RedirectStandardOutput $javaStdOut -RedirectStandardError $javaStdErr
+          $javaVersion = ((Get-Content $javaStdOut -Raw -ErrorAction SilentlyContinue) + (Get-Content $javaStdErr -Raw -ErrorAction SilentlyContinue)).Trim()
+          if ($javaProcess.ExitCode -ne 0 -or $javaVersion -notmatch 'version "21(?:\.|")') {
+            throw "The packaged FFDec Java runtime failed its startup check (exit code $($javaProcess.ExitCode)): $javaVersion"
+          }
+          Write-Host $javaVersion
+          $sourceHash = (Get-FileHash $sourceSwfPath -Algorithm SHA256).Hash
+          foreach ($packagedSwf in @($appSwfPath, $swfPath)) {
+            $packagedHash = (Get-FileHash $packagedSwf -Algorithm SHA256).Hash
+            if ($packagedHash -ne $sourceHash) {
+              throw "Packaged SWF does not match the freshly compiled source: $packagedSwf"
+            }
+          }
+          Get-Item $appPath, $managerPath, $sourceSwfPath, $appSwfPath, $swfPath, $pluginPath, $javaPath | Format-List FullName, Length, LastWriteTimeUtc
+
+      - name: Upload Windows test build
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: GrindStone-Avalonia12-Windows-${{ matrix.arch }}-${{ github.sha }}
+          path: Build/**
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 7
+
+  build-linux:
+    needs: [player, player-arm64]
+    if: ${{ !cancelled() }}
+    name: Build Linux client (.NET 10 / Ubuntu ${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x64, runner: ubuntu-latest }
+          - { arch: arm64, runner: ubuntu-24.04-arm }
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Get the game player
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          pattern: player-linux*
+          path: player
+          merge-multiple: true
+
+      - name: Install .NET 10 SDK
+        uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
+        with:
+          dotnet-version: 10.0.x
+
+      - name: Build and package for linux-${{ matrix.arch }}
+        run: bash package-linux.sh
+
+      - name: Upload Linux package
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: GrindStone-linux-${{ matrix.arch }}
+          path: Build/GrindStone-*-linux-${{ matrix.arch }}.tar.gz

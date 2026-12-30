@@ -1,0 +1,18 @@
+# Build output and downloaded crates
+build/
+target/
+*.crate
+
+# Extracted PGO profile data
+*.profdata
+
+# Common editor and OS metadata
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# Needed files that the ignore rules at the top of the GrindStone repository would leave out
+!source/release/
+!source/release/**
+!source/pgo/aqw.profdata.zip

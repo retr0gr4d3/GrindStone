@@ -1,0 +1,149 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+    <!-- Windows build (WinForms hosting, Win32 tab host) unless building for or on another OS, e.g. -r linux-x64. -->
+    <PropertyGroup>
+        <GrindStoneWindows Condition="'$(RuntimeIdentifier)' != ''">$(RuntimeIdentifier.StartsWith('win'))</GrindStoneWindows>
+        <GrindStoneWindows Condition="'$(RuntimeIdentifier)' == ''">$([MSBuild]::IsOSPlatform('Windows'))</GrindStoneWindows>
+    </PropertyGroup>
+
+    <PropertyGroup>
+        <OutputType>WinExe</OutputType>
+        <TargetFramework Condition="'$(GrindStoneWindows)' == 'true'">net10.0-windows</TargetFramework>
+        <TargetFramework Condition="'$(GrindStoneWindows)' != 'true'">net10.0</TargetFramework>
+        <RuntimeIdentifiers>win-x64;win-x86;win-arm64;linux-x64;linux-arm64</RuntimeIdentifiers>
+        <Nullable>enable</Nullable>
+        <LangVersion>latest</LangVersion>
+        <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+        <ApplicationIcon>../Skua.Shared.Avalonia/Assets/SkuaClientIcon.ico</ApplicationIcon>
+        <ApplicationManifest>app.manifest</ApplicationManifest>
+        <AssemblyName>GrindStone</AssemblyName>
+        <AssemblyTitle>GrindStone</AssemblyTitle>
+        <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <AssemblyMetadata Include="Skua.ClientId" Value="GrindStoneAvalonia" />
+    </ItemGroup>
+
+    <PropertyGroup Condition="'$(GrindStoneWindows)' == 'true'">
+        <UseWindowsForms>true</UseWindowsForms>
+        <DefineConstants>$(DefineConstants);IS_WINDOWS</DefineConstants>
+    </PropertyGroup>
+
+    <ItemGroup>
+        <PackageReference Include="Velopack" />
+        <PackageReference Include="Avalonia" />
+        <PackageReference Include="Avalonia.Desktop" />
+        <PackageReference Include="Avalonia.Controls.ColorPicker" />
+        <PackageReference Include="Avalonia.Themes.Fluent" />
+        <PackageReference Include="AvaloniaUI.DiagnosticsSupport" />
+
+        <PackageReference Include="Material.Avalonia" />
+        <PackageReference Include="Material.Icons" />
+        <PackageReference Include="Material.Icons.Avalonia" />
+    </ItemGroup>
+
+    <ItemGroup>
+        <ProjectReference Include="..\Skua.Core\Skua.Core.csproj" />
+        <ProjectReference Include="..\Skua.Core.Interfaces\Skua.Core.Interfaces.csproj" />
+        <ProjectReference Include="..\Skua.Core.Models\Skua.Core.Models.csproj" />
+        <ProjectReference Include="..\Skua.Shared.Avalonia\Skua.Shared.Avalonia.csproj" />
+    </ItemGroup>
+    
+    <ItemGroup>
+        <Content Include="QuestData.json">
+          <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+        </Content>
+        <Content Include="AdvancedSkills.json">
+          <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+        </Content>
+    </ItemGroup>
+
+    <ItemGroup>
+        <None Include="..\Skua.AS3\skua\bin\skua.swf" Link="skua.swf" Condition="Exists('..\Skua.AS3\skua\bin\skua.swf')">
+          <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+        </None>
+    </ItemGroup>
+
+    <PropertyGroup Condition="'$(GrindStoneWindows)' != 'true'">
+        <SkuaX11RustTarget Condition="'$(RuntimeIdentifier)' == 'linux-x64'">x86_64-unknown-linux-gnu</SkuaX11RustTarget>
+        <SkuaX11RustTarget Condition="'$(RuntimeIdentifier)' == 'linux-arm64'">aarch64-unknown-linux-gnu</SkuaX11RustTarget>
+        <SkuaX11CargoArgs Condition="'$(SkuaX11RustTarget)' != ''"> --target $(SkuaX11RustTarget)</SkuaX11CargoArgs>
+        <SkuaX11OutputDir Condition="'$(SkuaX11RustTarget)' != ''">..\Skua.X11Host\target\$(SkuaX11RustTarget)\release</SkuaX11OutputDir>
+        <SkuaX11OutputDir Condition="'$(SkuaX11RustTarget)' == ''">..\Skua.X11Host\target\release</SkuaX11OutputDir>
+    </PropertyGroup>
+
+    <Target Name="BuildSkuaX11Host" BeforeTargets="AssignTargetPaths" Condition="'$(GrindStoneWindows)' != 'true' And !$([MSBuild]::IsOSPlatform('Windows'))">
+        <Exec Command="cargo build --release$(SkuaX11CargoArgs) --manifest-path &quot;$(MSBuildThisFileDirectory)..\Skua.X11Host\Cargo.toml&quot;" />
+        <ItemGroup>
+            <None Include="$(SkuaX11OutputDir)\libgrindstone_x11.so" Link="libgrindstone_x11.so" CopyToOutputDirectory="PreserveNewest" />
+        </ItemGroup>
+    </Target>
+
+    <!--
+      The game player: the Skua build of Mugetsu (GPL-3.0), built from the Mugetsu folder of this repository.
+      It is built once per version into player\<version>-<os>[-arm64]\ at the repository root (needs Rust and Java 17+, see
+      BuildTools\README.md) and copied to the output's player\ folder. After changing something in Mugetsu\source,
+      raise the version in its patches\skua.patch, or delete that player\ folder, to have it built again.
+      To use another build of the player instead, pass -p:SkuaPlayerLocal=<folder with Mugetsu.exe or Mugetsu>.
+    -->
+    <PropertyGroup>
+        <SkuaPlayerVersion>$([System.Text.RegularExpressions.Regex]::Match($([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)../Mugetsu/source/patches/skua.patch')), '[0-9.]+-grindstone\.[0-9]+'))</SkuaPlayerVersion>
+        <SkuaPlayerOs Condition="'$(GrindStoneWindows)' == 'true'">windows</SkuaPlayerOs>
+        <SkuaPlayerOs Condition="'$(GrindStoneWindows)' != 'true'">linux</SkuaPlayerOs>
+        <SkuaPlayerExe Condition="'$(GrindStoneWindows)' == 'true'">Mugetsu.exe</SkuaPlayerExe>
+        <SkuaPlayerExe Condition="'$(GrindStoneWindows)' != 'true'">Mugetsu</SkuaPlayerExe>
+        <SkuaPlayerX64Cache>$(MSBuildThisFileDirectory)..\player\$(SkuaPlayerVersion)-$(SkuaPlayerOs)</SkuaPlayerX64Cache>
+
+        <!-- x64 or arm64, like the client itself. On Windows on Arm an x64 player that is already there is used rather than
+             building an ARM64 one: it is a program of its own, so Windows can emulate it under an ARM64 client.
+             SkuaPlayerPrebuilt=true (GitHub Actions, where player.yml made them) turns a missing player into an error. -->
+        <_SkuaClientArm64 Condition="$(RuntimeIdentifier.EndsWith('-arm64'))">true</_SkuaClientArm64>
+        <_SkuaClientArm64 Condition="'$(RuntimeIdentifier)' == '' And '$([System.Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture)' == 'Arm64'">true</_SkuaClientArm64>
+        <_SkuaPlayerEmulated Condition="'$(GrindStoneWindows)' == 'true' And '$(SkuaPlayerPrebuilt)' != 'true' And !Exists('$(SkuaPlayerX64Cache)-arm64\Mugetsu\$(SkuaPlayerExe)') And Exists('$(SkuaPlayerX64Cache)\Mugetsu\$(SkuaPlayerExe)')">true</_SkuaPlayerEmulated>
+        <SkuaPlayerArch Condition="'$(SkuaPlayerArch)' == '' And '$(_SkuaClientArm64)' == 'true' And '$(_SkuaPlayerEmulated)' != 'true'">arm64</SkuaPlayerArch>
+        <SkuaPlayerArch Condition="'$(SkuaPlayerArch)' == ''">x64</SkuaPlayerArch>
+        <SkuaPlayerCache>$(SkuaPlayerX64Cache)</SkuaPlayerCache>
+        <SkuaPlayerCache Condition="'$(SkuaPlayerArch)' == 'arm64'">$(SkuaPlayerX64Cache)-arm64</SkuaPlayerCache>
+        <SkuaPlayerDir Condition="'$(SkuaPlayerLocal)' != ''">$(SkuaPlayerLocal)</SkuaPlayerDir>
+        <SkuaPlayerDir Condition="'$(SkuaPlayerLocal)' == ''">$(SkuaPlayerCache)\Mugetsu</SkuaPlayerDir>
+        <SkuaPlayerBuild Condition="'$(GrindStoneWindows)' == 'true'">powershell -NoProfile -ExecutionPolicy Bypass -File &quot;$(MSBuildThisFileDirectory)..\BuildTools\Build-Player.ps1&quot; -Arch $(SkuaPlayerArch)</SkuaPlayerBuild>
+        <SkuaPlayerBuild Condition="'$(GrindStoneWindows)' != 'true'">bash &quot;$(MSBuildThisFileDirectory)../BuildTools/build-player.sh&quot; --arch $(SkuaPlayerArch)</SkuaPlayerBuild>
+
+        <!-- The x86-64-v2 build for x64 CPUs without AVX2, copied to player-x86-64-v2\; GrindStone picks it at startup when
+             the CPU lacks AVX2. It doubles the build time, so it is only built with SkuaPlayerAvx=true (set for releases);
+             otherwise it is included when it's already there. -->
+        <SkuaPlayerAvxDir>$(SkuaPlayerCache)-x86-64-v2\Mugetsu</SkuaPlayerAvxDir>
+        <SkuaPlayerAvxOption Condition="'$(GrindStoneWindows)' == 'true'">-NoAvx2</SkuaPlayerAvxOption>
+        <SkuaPlayerAvxOption Condition="'$(GrindStoneWindows)' != 'true'">--no-avx2</SkuaPlayerAvxOption>
+    </PropertyGroup>
+
+    <Target Name="BuildSkuaPlayer" Condition="'$(SkuaPlayerLocal)' == '' And '$(DesignTimeBuild)' != 'true' And !Exists('$(SkuaPlayerDir)\$(SkuaPlayerExe)')">
+        <Error Condition="'$(SkuaPlayerPrebuilt)' == 'true'" Text="The prebuilt game player is missing: $(SkuaPlayerDir)\$(SkuaPlayerExe)" />
+        <Message Importance="high" Text="Building the game player $(SkuaPlayerVersion) ($(SkuaPlayerArch)) from source; this takes a while, but only once per player version." />
+        <Exec Command="$(SkuaPlayerBuild)" IgnoreStandardErrorWarningFormat="true" />
+        <Error Condition="!Exists('$(SkuaPlayerDir)\$(SkuaPlayerExe)')" Text="The game player was built but is not in $(SkuaPlayerDir)." />
+    </Target>
+
+    <Target Name="BuildSkuaPlayerAvx" Condition="'$(SkuaPlayerLocal)' == '' And '$(SkuaPlayerArch)' == 'x64' And '$(DesignTimeBuild)' != 'true' And !Exists('$(SkuaPlayerAvxDir)\$(SkuaPlayerExe)')">
+        <Error Condition="'$(SkuaPlayerPrebuilt)' == 'true'" Text="The prebuilt game player for CPUs without AVX2 is missing: $(SkuaPlayerAvxDir)\$(SkuaPlayerExe)" />
+        <Message Condition="'$(SkuaPlayerAvx)' != 'true'" Importance="high" Text="No game player for CPUs without AVX2 (set SkuaPlayerAvx=true to build it)." />
+        <Exec Condition="'$(SkuaPlayerAvx)' == 'true'" Command="$(SkuaPlayerBuild) $(SkuaPlayerAvxOption)" IgnoreStandardErrorWarningFormat="true" />
+    </Target>
+
+    <Target Name="AddSkuaPlayer" BeforeTargets="AssignTargetPaths" DependsOnTargets="BuildSkuaPlayer;BuildSkuaPlayerAvx">
+        <ItemGroup>
+            <_SkuaPlayerFile Include="$(SkuaPlayerDir)\**" />
+            <None Include="@(_SkuaPlayerFile)" Link="player\%(_SkuaPlayerFile.RecursiveDir)%(_SkuaPlayerFile.Filename)%(_SkuaPlayerFile.Extension)" CopyToOutputDirectory="PreserveNewest" />
+            <_SkuaPlayerAvxFile Condition="'$(SkuaPlayerLocal)' == ''" Include="$(SkuaPlayerAvxDir)\**" />
+            <None Include="@(_SkuaPlayerAvxFile)" Link="player-x86-64-v2\%(_SkuaPlayerAvxFile.RecursiveDir)%(_SkuaPlayerAvxFile.Filename)%(_SkuaPlayerAvxFile.Extension)" CopyToOutputDirectory="PreserveNewest" />
+        </ItemGroup>
+    </Target>
+
+    <ItemGroup>
+        <None Update="app.manifest">
+          <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+        </None>
+    </ItemGroup>
+
+</Project>

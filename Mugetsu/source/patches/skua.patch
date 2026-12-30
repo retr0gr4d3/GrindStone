@@ -1,0 +1,686 @@
+diff --git a/core/src/avm2/globals/json.rs b/core/src/avm2/globals/json.rs
+index 43e19628..4f3b31c5 100644
+--- a/core/src/avm2/globals/json.rs
++++ b/core/src/avm2/globals/json.rs
+@@ -181,7 +181,20 @@ impl<'gc> AvmSerializer<'gc> {
+                 }
+             }
+         } else {
++            // Skua build: like Flash, an Event's built-in getters (type, target, ...) aren't
++            // written out; `target` would recurse into the whole dispatcher (AQW's SmartFox
++            // client). Flash gives `{"params":{...}}` for AQW's server packets.
++            let event_class = activation.avm2().classes().event.inner_class_definition();
++            let is_event = obj.is_of_type(event_class);
+             for (name, val) in obj.public_vtable_properties(activation)? {
++                if is_event
++                    && matches!(
++                        name.to_utf8_lossy().as_ref(),
++                        "type" | "bubbles" | "cancelable" | "eventPhase" | "target" | "currentTarget"
++                    )
++                {
++                    continue;
++                }
+                 let mapped = self.map_value(activation, || name, val)?;
+                 if !skip_value(mapped) {
+                     js_obj.insert(
+@@ -237,6 +250,9 @@ impl<'gc> AvmSerializer<'gc> {
+             Value::Null => JsonValue::Null,
+             Value::Undefined => JsonValue::Null,
+             Value::Integer(i) => JsonValue::from(i),
++            // Skua build: whole numbers past the ±2^28 integer range stay Numbers, and serde_json
++            // printed them as "967902521.0" where Flash prints "967902521" (e.g. AQW's CharItemID).
++            Value::Number(n) if n.fract() == 0.0 && n.abs() < 9.0e15 => JsonValue::from(n as i64),
+             Value::Number(n) => JsonValue::from(n),
+             Value::Bool(b) => JsonValue::from(b),
+             Value::String(s) => JsonValue::from(s.to_utf8_lossy().deref()),
+diff --git a/desktop/Cargo.toml b/desktop/Cargo.toml
+index dba097ca..30b0e6bd 100644
+--- a/desktop/Cargo.toml
++++ b/desktop/Cargo.toml
+@@ -95,8 +95,8 @@ FileDescription = "Mugetsu player for AdventureQuest Worlds (modified Ruffle)"
+ CompanyName = "Mugetsu"
+ LegalCopyright = "Mugetsu; based on Ruffle, Copyright © 2018 Ruffle LLC and Ruffle contributors"
+ # Keep equal to `mugetsu::VERSION` (desktop/src/mugetsu.rs).
+-ProductVersion = "3.0.0"
+-FileVersion = "3.0.0 (Ruffle 0.8.0)"
++ProductVersion = "3.0.0-grindstone.1"
++FileVersion = "3.0.0-grindstone.1 (Ruffle 0.8.0)"
+ # InternalName should be the same as the module name
+ InternalName = "ruffle_desktop"
+ # The release ships this player as Mugetsu.exe.
+diff --git a/desktop/src/app.rs b/desktop/src/app.rs
+index 5872e9b8..e518f891 100644
+--- a/desktop/src/app.rs
++++ b/desktop/src/app.rs
+@@ -1220,6 +1220,11 @@ impl MainWindow {
+                 // Keep MouseMove -> MouseDown ordering and an up-to-date hover target.
+                 self.flush_mouse_move();
+ 
++                // Skua build: a clicked child window doesn't get the keyboard by itself.
++                if state == ElementState::Pressed && self.preferences.cli.skua_parent.is_some() {
++                    crate::skua::take_focus(self.gui.window());
++                }
++
+                 use ruffle_core::events::MouseButton as RuffleMouseButton;
+                 use winit::event::MouseButton;
+                 let (x, y) = self.gui.window_to_movie_position(self.mouse_pos);
+@@ -1532,7 +1537,7 @@ impl MainWindow {
+ 
+         // To prevent issues like waiting on resize indefinitely (#11364) or desyncing the window state on Windows,
+         // do not resize while window is maximized.
+-        let should_resize = !self.gui.window().is_maximized();
++        let should_resize = !self.gui.window().is_maximized() && !crate::skua::active();
+ 
+         let (viewport_size, state) = if should_resize {
+             let movie_width = swf_header.stage_size().width().to_pixels();
+@@ -1621,7 +1626,28 @@ impl MainWindow {
+         }
+     }
+ 
++    /// Skua build: runs the calls GrindStone sent (see `skua.rs`).
++    fn run_skua_calls(&mut self) {
++        let calls = crate::skua::take_calls();
++        if calls.is_empty() {
++            return;
++        }
++        let mut player = self.player.get();
++        for call in calls {
++            let result = match player.as_mut() {
++                Some(player) => player.call_internal_interface(&call.name, call.args),
++                None => ruffle_core::external::Value::Null,
++            };
++            crate::skua::reply(call.id, result);
++        }
++    }
++
+     fn about_to_wait(&mut self, gilrs: Option<&mut Gilrs>) {
++        if crate::skua::active() {
++            crate::skua::rearm();
++            self.run_skua_calls();
++        }
++
+         if let Some(Event { event, .. }) = gilrs.and_then(|gilrs| gilrs.next_event()) {
+             match event {
+                 EventType::ButtonPressed(button, _) => {
+@@ -2264,6 +2290,10 @@ impl ApplicationHandler<RuffleEvent> for App {
+                 }
+             }
+ 
++            if let Some(parent) = self.preferences.cli.skua_parent {
++                window_attributes = skua_child_of(window_attributes, parent);
++            }
++
+             let event_loop_proxy = self.event_loop_proxy.clone();
+             let preferences = self.preferences.clone();
+             let window = event_loop
+@@ -2398,6 +2428,8 @@ impl ApplicationHandler<RuffleEvent> for App {
+                 }
+             }
+ 
++            (Some(main_window), RuffleEvent::SkuaWake) => main_window.run_skua_calls(),
++
+             (Some(main_window), RuffleEvent::MugetsuSetting(setting)) => {
+                 main_window.apply_setting(setting);
+             }
+@@ -2705,3 +2737,18 @@ fn unbatched_mouse_moves() -> bool {
+     static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+     *ENABLED.get_or_init(|| std::env::var_os("RUFFLE_UNBATCHED_MOUSE").is_some())
+ }
++
++/// Skua build: a borderless child of the given native window (`--skua-parent`).
++#[cfg_attr(not(windows), allow(unused_variables))]
++fn skua_child_of(attributes: WindowAttributes, parent: u64) -> WindowAttributes {
++    use winit::raw_window_handle::RawWindowHandle;
++    #[cfg(windows)]
++    crate::skua::set_parent(parent as isize);
++    #[cfg(windows)]
++    let handle = std::num::NonZeroIsize::new(parent as isize)
++        .map(|hwnd| RawWindowHandle::Win32(winit::raw_window_handle::Win32WindowHandle::new(hwnd)));
++    #[cfg(not(windows))]
++    let handle: Option<RawWindowHandle> = None;
++    // SAFETY: GrindStone keeps the parent window alive for as long as this player runs.
++    unsafe { attributes.with_parent_window(handle) }.with_decorations(false)
++}
+diff --git a/desktop/src/cli.rs b/desktop/src/cli.rs
+index b0136d08..efb13120 100644
+--- a/desktop/src/cli.rs
++++ b/desktop/src/cli.rs
+@@ -226,6 +226,14 @@ pub struct Opt {
+     #[clap(long)]
+     pub no_gui: bool,
+ 
++    /// Skua build: address (host:port) of GrindStone's bridge, see `skua.rs`.
++    #[clap(long)]
++    pub skua_bridge: Option<String>,
++
++    /// Skua build: native handle of the window to draw in, as a child window.
++    #[clap(long)]
++    pub skua_parent: Option<u64>,
++
+     /// Remaps a specific button on a gamepad to a keyboard key.
+     /// This can be used to add new gamepad support to existing games, for example mapping
+     /// the D-pad to the arrow keys with -B d-pad-up=up -B d-pad-down=down etc.
+diff --git a/desktop/src/custom_event.rs b/desktop/src/custom_event.rs
+index 21a5128a..d51ad033 100644
+--- a/desktop/src/custom_event.rs
++++ b/desktop/src/custom_event.rs
+@@ -46,6 +46,9 @@ pub enum RuffleEvent {
+     /// AQW build: something to tell the player in the game window (a new version, tips).
+     MugetsuNotice(crate::mugetsu::Notice),
+ 
++    /// Skua build: GrindStone sent calls to run (see `skua::take_calls`).
++    SkuaWake,
++
+     /// The movie wants to open a dialog.
+     OpenDialog(DialogDescriptor),
+ 
+diff --git a/desktop/src/gui/controller.rs b/desktop/src/gui/controller.rs
+index 5c3827c4..e94d3de4 100644
+--- a/desktop/src/gui/controller.rs
++++ b/desktop/src/gui/controller.rs
+@@ -274,7 +274,9 @@ impl GuiController {
+             },
+         );
+         tracing::info!("Detailed shapes are tessellated for at least {shape_min_px} px");
+-        crate::mugetsu::spawn_update_check(window.clone(), event_loop.clone());
++        if !crate::skua::active() {
++            crate::mugetsu::spawn_update_check(window.clone(), event_loop.clone());
++        }
+         #[cfg(windows)]
+         if crate::mugetsu::plays_aqw() {
+             crate::windows::add_graphics_menu(&window, event_loop.clone());
+@@ -1057,6 +1059,13 @@ fn present_frame(
+             surface_texture
+         }
+         state @ (wgpu::CurrentSurfaceTexture::Lost | wgpu::CurrentSurfaceTexture::Outdated) => {
++            if crate::skua::active()
++                && matches!(state, wgpu::CurrentSurfaceTexture::Lost)
++                && crate::skua::host_gone()
++            {
++                tracing::info!("Skua surface lost (host window closed), exiting");
++                std::process::exit(0);
++            }
+             // Reconfigure the surface if lost or outdated.
+             // Some sources suggest ignoring `Outdated` and waiting for the next frame,
+             // but I suspect this advice is related explicitly to resizing,
+diff --git a/desktop/src/main.rs b/desktop/src/main.rs
+index 9d38ce30..a7c51817 100644
+--- a/desktop/src/main.rs
++++ b/desktop/src/main.rs
+@@ -20,6 +20,7 @@ mod mugetsu;
+ mod outside_frames;
+ mod player;
+ mod preferences;
++mod skua;
+ mod test_hooks;
+ #[cfg(feature = "tracy")]
+ mod tracy;
+@@ -175,6 +176,15 @@ fn panic_hook(info: &PanicHookInfo) {
+         std::backtrace::Backtrace::force_capture()
+     );
+ 
++    // Skua build: the tab was closed (or its client ended) while the player was starting, before
++    // the bridge that normally ends it was connected. Windows then refuses the window a swap chain
++    // ("Access is denied", "Invalid surface"). Nobody is left to tell: no error box.
++    #[cfg(windows)]
++    if skua::active() && skua::host_gone() {
++        tracing::info!("Skua host window closed during the error above, exiting");
++        std::process::exit(0);
++    }
++
+     // AQW build (Mugetsu): no "report to the Ruffle developers" link (this is a modified build;
+     // its crashes aren't theirs to triage). Say plainly what happened instead.
+     const GPU_RESET_HINTS: [&str; 6] = [
+@@ -225,9 +235,15 @@ fn mugetsu_args() -> Vec<std::ffi::OsString> {
+     }
+     let gui = args.iter().any(|a| is(a, "--gui"));
+     args.retain(|a| !is(a, "--gui"));
++    // Skua build: started by GrindStone with skua.swf as the movie, but with Mugetsu's AQW settings.
++    let embedded_env = env::var_os("SKUA_EMBEDDED").is_some_and(|v| v == "1");
++    let skua = args.iter().any(|a| a.to_str().is_some_and(|a| a.starts_with("--skua-bridge"))) || embedded_env;
++    if skua {
++        skua::set_active();
++    }
+     let Some(options) = Opt::try_parse_from(&args)
+         .ok()
+-        .filter(|opt| opt.movie_url.is_none())
++        .filter(|opt| skua || opt.movie_url.is_none())
+     else {
+         // A movie was given (or the arguments don't parse; let clap report that): plain Ruffle.
+         // (`RUFFLE_TEST_INTERPOLATION=1`, testing: with frame interpolation, as AQW can have.)
+@@ -359,7 +375,10 @@ fn mugetsu_args() -> Vec<std::ffi::OsString> {
+     if options.graphics.is_none() {
+         defaults.push(("--graphics", Some("-g"), Some(graphics)));
+     }
+-    let mut full = vec![args[0].clone(), AQW_LOADER_URL.into()];
++    let mut full = vec![args[0].clone()];
++    if !skua {
++        full.push(AQW_LOADER_URL.into());
++    }
+     for (flag, short, value) in defaults {
+         if (flag == "--no-gui" && gui) || given(flag) || short.is_some_and(given) {
+             continue;
+diff --git a/desktop/src/mugetsu.rs b/desktop/src/mugetsu.rs
+index 0d594738..c3893466 100644
+--- a/desktop/src/mugetsu.rs
++++ b/desktop/src/mugetsu.rs
+@@ -10,7 +10,7 @@ use winit::window::Window;
+ 
+ /// Mugetsu's own version. Keep it equal to `ProductVersion` in desktop/Cargo.toml
+ /// ([package.metadata.winresource]) and to the GitHub release tag (`v1.1.1`).
+-pub const VERSION: &str = "3.0.0";
++pub const VERSION: &str = "3.0.0-grindstone.1";
+ 
+ /// Only the dedicated test binary uses portable storage. No runtime switches
+ /// or files are needed to keep it away from the installed player's settings.
+@@ -1804,11 +1804,15 @@ pub fn spawn_update_check(
+             };
+             // `RUFFLE_TEST_UPDATE_FROM=0.9` pretends to be that version (testing).
+             let current = std::env::var("RUFFLE_TEST_UPDATE_FROM").unwrap_or(VERSION.to_string());
+-            if Some(latest_number) <= parse_version(&current) {
++            let current_base = current.split("-grindstone.").next().unwrap_or(&current);
++            if Some(latest_number) <= parse_version(current_base) {
+                 tracing::info!("Mugetsu {current} is up to date (latest release: {latest})");
+                 return;
+             }
+             tracing::info!("Mugetsu {latest} is available");
++            // Skua build: "Update now" would put plain Mugetsu, without the bridge, in place of
++            // this program. Without a package the prompt opens the download page instead.
++            let package = package.filter(|_| !VERSION.contains("-grindstone."));
+             add_title_note(format!("update {latest} available"));
+             window.set_title(&window_title());
+ 
+diff --git a/desktop/src/player.rs b/desktop/src/player.rs
+index de8636c2..8856ae22 100644
+--- a/desktop/src/player.rs
++++ b/desktop/src/player.rs
+@@ -297,7 +297,10 @@ impl ActivePlayer {
+             Box::new(renderer)
+         };
+ 
+-        if opt.player.dummy_external_interface.unwrap_or_default() {
++        if let Some(addr) = &preferences.cli.skua_bridge {
++            crate::skua::connect(addr, event_loop.clone()).expect("Couldn't connect to GrindStone");
++            builder = builder.with_external_interface(Box::new(crate::skua::SkuaExternalInterface));
++        } else if opt.player.dummy_external_interface.unwrap_or_default() {
+             builder = builder.with_external_interface(Box::new(DesktopExternalInterfaceProvider {
+                 spoof_url: opt.player.spoof_url.clone(),
+             }));
+diff --git a/desktop/src/skua.rs b/desktop/src/skua.rs
+new file mode 100644
+index 00000000..17fa0dd1
+--- /dev/null
++++ b/desktop/src/skua.rs
+@@ -0,0 +1,372 @@
++//! Skua build: lets GrindStone drive the game and show it inside its own window.
++//!
++//! With `--skua-bridge 127.0.0.1:port` the player connects to GrindStone over loopback TCP and both
++//! sides send one JSON object per line:
++//!
++//! - GrindStone -> player: `{"id":1,"name":"isLoggedIn","args":[]}` calls an `ExternalInterface`
++//!   callback of the movie, answered with `{"id":1,"r":...}`.
++//! - GrindStone -> player: `{"input":"mugetsu_setting","name":"performance","value":"fast"}` applies
++//!   a live Mugetsu setting from GrindStone's Application Options.
++//! - player -> GrindStone: `{"ev":"loaded","args":[...]}` for every `ExternalInterface.call` of
++//!   skua.swf (its `Externalizer` sends them all as `skuaCall(name, args)`).
++//!
++//! When GrindStone closes the connection the player exits. `--skua-parent <window handle>` makes the
++//! window a borderless child of that window on Windows.
++
++use crate::custom_event::RuffleEvent;
++use ruffle_core::context::UpdateContext;
++use ruffle_core::external::{ExternalInterfaceProvider, Value as ExternalValue};
++use serde_json::{Map, Number, Value as Json, json};
++use std::collections::VecDeque;
++use std::io::{BufRead, BufReader, Write};
++use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
++use std::sync::atomic::{AtomicBool, Ordering};
++use std::sync::{Mutex, OnceLock};
++use winit::event_loop::EventLoopProxy;
++
++/// A call from GrindStone, run on the main thread (see `MainWindow::run_skua_calls`).
++pub struct SkuaCall {
++    pub id: u64,
++    pub name: String,
++    pub args: Vec<ExternalValue>,
++}
++
++static ACTIVE: AtomicBool = AtomicBool::new(false);
++static WRITER: OnceLock<Mutex<TcpStream>> = OnceLock::new();
++static CALLS: Mutex<VecDeque<SkuaCall>> = Mutex::new(VecDeque::new());
++/// Whether a `SkuaWake` is posted or the main thread will look at `CALLS` anyway.
++///
++/// Windows only paints (and winit only reaches `about_to_wait`, where the game ticks) once a
++/// thread's message queue is empty, and every `EventLoopProxy::send_event` is a posted message.
++/// GrindStone calls the game nonstop, so one message per call kept the queue full and froze the game
++/// for up to seconds. Instead at most one wake is posted, and the main thread only asks for the next
++/// one in `about_to_wait`, after the queue (and painting) has run.
++static WAKE_PENDING: AtomicBool = AtomicBool::new(false);
++
++/// Set by `main::mugetsu_args` when started by GrindStone.
++pub fn set_active() {
++    ACTIVE.store(true, Ordering::Relaxed);
++}
++
++pub fn active() -> bool {
++    ACTIVE.load(Ordering::Relaxed)
++}
++
++/// The `--skua-parent` window, 0 if none.
++#[cfg(windows)]
++static PARENT: std::sync::atomic::AtomicIsize = std::sync::atomic::AtomicIsize::new(0);
++
++#[cfg(windows)]
++pub fn set_parent(hwnd: isize) {
++    PARENT.store(hwnd, Ordering::Relaxed);
++}
++
++/// Whether the window the game draws in is gone, on a lost surface. On Windows only when the
++/// `--skua-parent` window was destroyed: a GPU reset or driver update also loses the surface, and
++/// the player recovers from that. Elsewhere always: reconfiguring onto a destroyed X11 parent panics.
++#[cfg(windows)]
++pub fn host_gone() -> bool {
++    #[link(name = "user32")]
++    unsafe extern "system" {
++        fn IsWindow(hwnd: isize) -> i32;
++    }
++    let parent = PARENT.load(Ordering::Relaxed);
++    // SAFETY: IsWindow accepts any value, including handles of destroyed windows.
++    parent != 0 && unsafe { IsWindow(parent) } == 0
++}
++
++#[cfg(not(windows))]
++pub fn host_gone() -> bool {
++    true
++}
++
++fn parse_loopback_addrs(addr: &str) -> std::io::Result<Vec<SocketAddr>> {
++    let addrs: Vec<SocketAddr> = if let Ok(sock) = addr.parse::<SocketAddr>() {
++        vec![sock]
++    } else {
++        let Some((host, _port)) = addr.rsplit_once(':') else {
++            return Err(std::io::Error::new(
++                std::io::ErrorKind::InvalidInput,
++                format!("Skua bridge address must be loopback host:port, got {addr}"),
++            ));
++        };
++        if !host.eq_ignore_ascii_case("localhost") {
++            return Err(std::io::Error::new(
++                std::io::ErrorKind::PermissionDenied,
++                format!("Skua bridge requires a loopback address, got {addr}"),
++            ));
++        }
++        addr.to_socket_addrs()?.collect()
++    };
++    if addrs.is_empty() || addrs.iter().any(|a| !a.ip().is_loopback()) {
++        return Err(std::io::Error::new(
++            std::io::ErrorKind::PermissionDenied,
++            format!("Skua bridge requires a loopback address, got {addr}"),
++        ));
++    }
++    Ok(addrs)
++}
++
++/// Connects to GrindStone (once; later movies reuse the connection) and starts reading its calls.
++pub fn connect(addr: &str, event_loop: EventLoopProxy<RuffleEvent>) -> std::io::Result<()> {
++    if WRITER.get().is_some() {
++        return Ok(());
++    }
++
++    let addrs = parse_loopback_addrs(addr)?;
++
++    #[cfg(target_os = "linux")]
++    {
++        unsafe extern "C" {
++            fn prctl(
++                option: std::os::raw::c_int,
++                arg2: std::os::raw::c_ulong,
++                arg3: std::os::raw::c_ulong,
++                arg4: std::os::raw::c_ulong,
++                arg5: std::os::raw::c_ulong,
++            ) -> std::os::raw::c_int;
++        }
++        unsafe {
++            prctl(1, 9, 0, 0, 0); // PR_SET_PDEATHSIG, SIGKILL
++        }
++    }
++    let stream = TcpStream::connect(addrs.as_slice())?;
++    if !stream.peer_addr()?.ip().is_loopback() {
++        return Err(std::io::Error::new(
++            std::io::ErrorKind::PermissionDenied,
++            "Skua bridge peer is not loopback",
++        ));
++    }
++    stream.set_nodelay(true)?;
++    let reader = BufReader::new(stream.try_clone()?);
++    let _ = WRITER.set(Mutex::new(stream));
++
++    std::thread::Builder::new()
++        .name("skua bridge".to_string())
++        .spawn(move || {
++            for line in reader.lines() {
++                let Ok(line) = line else { break };
++                let Ok(msg) = serde_json::from_str::<Json>(&line) else {
++                    tracing::warn!("Skua bridge: bad json {line}");
++                    continue;
++                };
++                if let Some(setting) = parse_mugetsu_setting(&msg) {
++                    if event_loop.send_event(RuffleEvent::MugetsuSetting(setting)).is_err() {
++                        return;
++                    }
++                } else if let Some(call) = parse_call_json(&msg) {
++                    lock(&CALLS).push_back(call);
++                    if !WAKE_PENDING.swap(true, Ordering::AcqRel)
++                        && event_loop.send_event(RuffleEvent::SkuaWake).is_err()
++                    {
++                        return;
++                    }
++                } else {
++                    tracing::warn!("Skua bridge: bad message {line}");
++                }
++            }
++            tracing::info!("Skua bridge closed, exiting");
++            std::process::exit(0);
++        })?;
++    Ok(())
++}
++
++fn parse_call(line: &str) -> Option<SkuaCall> {
++    let msg: Json = serde_json::from_str(line).ok()?;
++    parse_call_json(&msg)
++}
++
++fn parse_call_json(msg: &Json) -> Option<SkuaCall> {
++    Some(SkuaCall {
++        id: msg.get("id")?.as_u64()?,
++        name: msg.get("name")?.as_str()?.to_string(),
++        args: match msg.get("args") {
++            Some(Json::Array(args)) => args.iter().map(from_json).collect(),
++            _ => Vec::new(),
++        },
++    })
++}
++
++fn parse_mugetsu_setting(msg: &Json) -> Option<crate::mugetsu::Setting> {
++    use crate::mugetsu::{FpsLimit, Performance, Setting};
++    if msg.get("input")?.as_str()? != "mugetsu_setting" {
++        return None;
++    }
++    let name = msg.get("name")?.as_str()?;
++    let value = msg.get("value")?.as_str()?;
++    let is_on = |v: &str| matches!(v, "1" | "true" | "on");
++    match name {
++        "performance" => Some(Setting::Performance(match value.trim().to_ascii_lowercase().as_str() {
++            "balanced" => Performance::Balanced,
++            "fast" => Performance::Fast,
++            _ => Performance::Off,
++        })),
++        "interpolation" => Some(Setting::Interpolation(is_on(value))),
++        "uncapped" => Some(Setting::Uncapped(is_on(value))),
++        "fps_limit" => Some(Setting::FpsLimit(match value.trim() {
++            "screen" => FpsLimit::Screen,
++            n => n.parse::<u32>().ok().filter(|v| (30..=1000).contains(v)).map_or(FpsLimit::Off, FpsLimit::Fixed),
++        })),
++        "memory_limit" => value.trim().parse::<u32>().ok().map(Setting::MemoryLimit),
++        "free_memory" => Some(Setting::FreeMemory),
++        "show_fps" => Some(Setting::ShowFps(is_on(value))),
++        _ => None,
++    }
++}
++
++fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
++    mutex.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
++}
++
++/// The calls received so far, for the main thread to run.
++pub fn take_calls() -> VecDeque<SkuaCall> {
++    std::mem::take(&mut *lock(&CALLS))
++}
++
++/// Called from `about_to_wait`: calls arriving from now on post a new wake.
++pub fn rearm() {
++    WAKE_PENDING.store(false, Ordering::Release);
++}
++
++pub fn reply(id: u64, result: ExternalValue) {
++    send(&json!({ "id": id, "r": to_json(&result) }));
++}
++
++fn send(msg: &Json) {
++    if let Some(writer) = WRITER.get() {
++        // One write per message: formatting straight into the socket made a send() (and, with
++        // nodelay, a packet) per JSON token, so a big reply held up the game for seconds.
++        if let Err(error) = lock(writer).write_all(format!("{msg}\n").as_bytes()) {
++            tracing::warn!("Skua bridge: send failed: {error}");
++        }
++    }
++}
++
++fn to_json(value: &ExternalValue) -> Json {
++    match value {
++        ExternalValue::Undefined | ExternalValue::Null => Json::Null,
++        ExternalValue::Bool(b) => Json::Bool(*b),
++        // Whole numbers as integers, the way Flash's ExternalInterface printed them.
++        ExternalValue::Number(n) if n.fract() == 0.0 && n.abs() < 9.0e15 => Json::from(*n as i64),
++        ExternalValue::Number(n) => Number::from_f64(*n).map_or(Json::Null, Json::Number),
++        ExternalValue::String(s) => Json::String(s.clone()),
++        ExternalValue::List(list) => Json::Array(list.iter().map(to_json).collect()),
++        ExternalValue::Object(map) => Json::Object(
++            map.iter()
++                .map(|(key, value)| (key.clone(), to_json(value)))
++                .collect::<Map<_, _>>(),
++        ),
++    }
++}
++
++fn from_json(value: &Json) -> ExternalValue {
++    match value {
++        Json::Null => ExternalValue::Null,
++        Json::Bool(b) => ExternalValue::Bool(*b),
++        Json::Number(n) => ExternalValue::Number(n.as_f64().unwrap_or_default()),
++        Json::String(s) => ExternalValue::String(s.clone()),
++        Json::Array(list) => ExternalValue::List(list.iter().map(from_json).collect()),
++        Json::Object(map) => ExternalValue::Object(
++            map.iter()
++                .map(|(key, value)| (key.clone(), from_json(value)))
++                .collect(),
++        ),
++    }
++}
++
++/// Gives the keyboard to the player's window. Windows doesn't move focus to a child window when it
++/// is clicked (standard controls take it themselves), so without this GrindStone's window keeps it and
++/// the game gets no keys.
++#[cfg(windows)]
++pub fn take_focus(window: &winit::window::Window) {
++    use winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
++
++    #[link(name = "user32")]
++    unsafe extern "system" {
++        fn SetFocus(hwnd: isize) -> isize;
++    }
++
++    if let Ok(handle) = window.window_handle()
++        && let RawWindowHandle::Win32(handle) = handle.as_raw()
++    {
++        // SAFETY: SetFocus only takes the handle of this live window.
++        unsafe { SetFocus(handle.hwnd.get()) };
++    }
++}
++
++#[cfg(not(windows))]
++pub fn take_focus(_window: &winit::window::Window) {}
++
++/// skua.swf's `ExternalInterface.call`s, forwarded to GrindStone as events.
++pub struct SkuaExternalInterface;
++
++impl ExternalInterfaceProvider for SkuaExternalInterface {
++    fn call_method(
++        &self,
++        _context: &mut UpdateContext<'_>,
++        name: &str,
++        args: &[ExternalValue],
++    ) -> ExternalValue {
++        match (name, args) {
++            ("skuaCall", [ExternalValue::String(event), rest @ ..]) => {
++                let args = match rest.first() {
++                    Some(ExternalValue::List(list)) => list.iter().map(to_json).collect(),
++                    _ => Vec::new(),
++                };
++                send(&json!({ "ev": event, "args": args }));
++            }
++            _ => tracing::warn!("Skua bridge: unknown ExternalInterface call {name}"),
++        }
++        ExternalValue::Undefined
++    }
++
++    fn on_callback_available(&self, _name: &str) {}
++
++    fn get_id(&self) -> Option<String> {
++        None
++    }
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    #[test]
++    fn json_round_trip() {
++        let value = ExternalValue::List(vec![
++            ExternalValue::Number(5.0),
++            ExternalValue::Number(1.5),
++            ExternalValue::String("a\"b".into()),
++            ExternalValue::Bool(true),
++            ExternalValue::Null,
++        ]);
++        let json = to_json(&value);
++        assert_eq!(json.to_string(), r#"[5,1.5,"a\"b",true,null]"#);
++        assert_eq!(from_json(&json), value);
++    }
++
++    #[test]
++    fn parses_calls() {
++        let call = parse_call(r#"{"id":7,"name":"getGameObject","args":["world.myAvatar"]}"#)
++            .expect("valid call");
++        assert_eq!((call.id, call.name.as_str()), (7, "getGameObject"));
++        assert_eq!(call.args, vec![ExternalValue::String("world.myAvatar".into())]);
++        assert!(parse_call("not json").is_none());
++    }
++
++    #[test]
++    fn bridge_requires_loopback() {
++        assert_eq!(
++            parse_loopback_addrs("127.0.0.1:41234").unwrap(),
++            vec!["127.0.0.1:41234".parse().unwrap()]
++        );
++        assert_eq!(
++            parse_loopback_addrs("[::1]:41234").unwrap(),
++            vec!["[::1]:41234".parse().unwrap()]
++        );
++        for rejected in ["10.0.0.1:41234", "example.com:41234", "[2001:db8::1]:41234"] {
++            let err = parse_loopback_addrs(rejected).unwrap_err();
++            assert_eq!(err.kind(), std::io::ErrorKind::PermissionDenied, "{rejected}");
++        }
++    }
++}

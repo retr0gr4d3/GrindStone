@@ -1,0 +1,13 @@
+[package]
+name = "grindstone-x11"
+version = "0.1.0"
+edition = "2021"
+license = "MIT"
+
+[lib]
+name = "grindstone_x11"
+crate-type = ["cdylib"]
+
+[dependencies]
+libc = "0.2"
+x11rb = "0.13"

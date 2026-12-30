@@ -1,0 +1,234 @@
+using Avalonia;
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
+using System.Reflection;
+using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
+using System.Runtime.Loader;
+using Velopack;
+
+using Skua.Core.Models;
+
+namespace Skua.App.Avalonia;
+
+internal static class Program
+{
+    private static string? _embeddedLifecycleLogPath;
+
+    [STAThread]
+    public static void Main(string[] args)
+    {
+        if (args.Any(argument => string.Equals(argument, "--embed", StringComparison.OrdinalIgnoreCase)))
+        {
+            try
+            {
+                string directory = Path.Combine(Path.GetTempPath(), "GrindStoneTabs");
+                Directory.CreateDirectory(directory);
+                _embeddedLifecycleLogPath = Path.Combine(directory, $"{Environment.ProcessId}.lifecycle.log");
+                LogEmbeddedProcessEvent("Program.Main");
+                AppDomain.CurrentDomain.ProcessExit += (_, _) => LogEmbeddedProcessEvent("ProcessExit");
+                AppDomain.CurrentDomain.UnhandledException += (_, eventArgs) =>
+                    LogEmbeddedProcessEvent($"UnhandledException (IsTerminating={eventArgs.IsTerminating}): {eventArgs.ExceptionObject}");
+            }
+            catch (Exception exception)
+            {
+                System.Diagnostics.Trace.WriteLine($"Embedded startup logging failed: {exception}");
+            }
+        }
+
+        InitializeAssemblyResolvers();
+        if (args is [CompilerWorkerArgument])
+        {
+            RunCompilerWorker();
+            return;
+        }
+        RunApp(args);
+    }
+
+    // Repeated here because reading it from Skua.Core would need the resolvers before they are set.
+    private const string CompilerWorkerArgument = "--compile-worker";
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void RunCompilerWorker()
+    {
+        Skua.Core.CompilerWorker.RunServer(Console.OpenStandardInput(), Console.OpenStandardOutput());
+    }
+
+    private static void LogEmbeddedProcessEvent(string eventName)
+    {
+        if (_embeddedLifecycleLogPath is null)
+            return;
+
+        try
+        {
+            File.AppendAllText(
+                _embeddedLifecycleLogPath,
+                $"{DateTimeOffset.UtcNow:O} | PID={Environment.ProcessId} | {eventName}{Environment.NewLine}");
+        }
+        catch (Exception exception)
+        {
+            System.Diagnostics.Trace.WriteLine($"Embedded process logging failed: {exception}");
+        }
+    }
+
+    [DllImport("kernel32.dll", CharSet = CharSet.Auto, SetLastError = true)]
+    private static extern bool SetDllDirectory(string lpPathName);
+
+    private static void InitializeAssemblyResolvers()
+    {
+        string assembliesDir = Path.Combine(AppContext.BaseDirectory, "Assemblies");
+        HashSet<string>? assembliesSet = null;
+        if (Directory.Exists(assembliesDir))
+        {
+            try
+            {
+                SetDllDirectory(assembliesDir);
+                assembliesSet = new HashSet<string>(
+                    Directory.EnumerateFiles(assembliesDir, "*.dll").Select(Path.GetFileName)!,
+                    StringComparer.OrdinalIgnoreCase);
+            }
+            catch
+            {
+            }
+        }
+
+        string arch = RuntimeInformation.ProcessArchitecture switch
+        {
+            Architecture.Arm64 => "win-arm64",
+            Architecture.X64 => "win-x64",
+            _ => "win-x86"
+        };
+        string runtimeNativeDir = Path.Combine(AppContext.BaseDirectory, "Assemblies", "runtimes", arch, "native");
+        HashSet<string>? runtimeNativeSet = null;
+        if (Directory.Exists(runtimeNativeDir))
+        {
+            try
+            {
+                runtimeNativeSet = new HashSet<string>(
+                    Directory.EnumerateFiles(runtimeNativeDir, "*.dll").Select(Path.GetFileName)!,
+                    StringComparer.OrdinalIgnoreCase);
+            }
+            catch
+            {
+            }
+        }
+
+        AssemblyLoadContext.Default.Resolving += (context, assemblyName) =>
+        {
+            if (assemblyName.Name == null || assemblyName.Name.EndsWith(".resources", StringComparison.OrdinalIgnoreCase))
+                return null;
+
+            string fileName = $"{assemblyName.Name}.dll";
+            if (assembliesSet != null && assembliesSet.Contains(fileName))
+            {
+                return context.LoadFromAssemblyPath(Path.Combine(assembliesDir, fileName));
+            }
+
+            string rootPath = Path.Combine(AppContext.BaseDirectory, fileName);
+            if (File.Exists(rootPath))
+                return context.LoadFromAssemblyPath(rootPath);
+
+            return null;
+        };
+
+        AssemblyLoadContext.Default.ResolvingUnmanagedDll += (assembly, unmanagedDllName) =>
+        {
+            string fileName = unmanagedDllName.EndsWith(".dll", StringComparison.OrdinalIgnoreCase)
+                ? unmanagedDllName
+                : $"{unmanagedDllName}.dll";
+
+            if (assembliesSet != null && assembliesSet.Contains(fileName))
+                return NativeLibrary.Load(Path.Combine(assembliesDir, fileName));
+
+            if (runtimeNativeSet != null && runtimeNativeSet.Contains(fileName))
+                return NativeLibrary.Load(Path.Combine(runtimeNativeDir, fileName));
+
+            return IntPtr.Zero;
+        };
+
+        AppDomain.CurrentDomain.AssemblyResolve += (sender, args) =>
+        {
+            if (args.Name.Contains(".resources"))
+                return null;
+
+            Assembly? existing = AppDomain.CurrentDomain.GetAssemblies().FirstOrDefault(a => a.FullName == args.Name);
+            if (existing != null)
+                return existing;
+
+            string assemblyName = new AssemblyName(args.Name).Name + ".dll";
+            if (assembliesSet != null && assembliesSet.Contains(assemblyName))
+            {
+                return Assembly.LoadFrom(Path.Combine(assembliesDir, assemblyName));
+            }
+
+            string rootPath = Path.Combine(AppContext.BaseDirectory, assemblyName);
+            if (File.Exists(rootPath))
+                return Assembly.LoadFrom(rootPath);
+
+            return null;
+        };
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void RunApp(string[] args)
+    {
+        // Game JSON can carry ints as "123.0"; read them instead of crashing every DeserializeObject caller.
+        Newtonsoft.Json.JsonConvert.DefaultSettings = () => new Newtonsoft.Json.JsonSerializerSettings
+        {
+            Converters = { new Skua.Core.Models.Converters.WholeNumberConverter() }
+        };
+        try
+        {
+            ClientFileSources.EnsureInitialized();
+            Skua.Core.CompilerWorker.ExecutablePath = Skua.Core.ClientLauncher.CompilerExecutable;
+            VelopackApp.Build().Run();
+            if (Skua.Shared.Avalonia.Utils.AppShortcutHelper.IsInstalled())
+            {
+                Skua.Shared.Avalonia.Utils.AppShortcutHelper.CreateOrUpdateShortcuts(createIfMissing: false);
+            }
+            Environment.CurrentDirectory = AppContext.BaseDirectory;
+            Skua.Shared.Avalonia.Utils.BundledNativeLibraries.Load();
+            Skua.Core.Utils.MemoryUtils.KeepReleasingUnusedPages();
+            BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
+        }
+        catch (Exception ex)
+        {
+            File.WriteAllText(Path.Combine(AppContext.BaseDirectory, "crash_program.txt"), ex.ToString());
+        }
+    }
+
+    public static AppBuilder BuildAvaloniaApp()
+    {
+        AppBuilder builder = AppBuilder.Configure<App>();
+        // Linux: X11 explicitly rather than whatever UsePlatformDetect picks (a future Avalonia may pick Wayland);
+        // the Mugetsu embed (X11 reparenting) and the hotkey grab (XGrabKey) need X11, or XWayland.
+        builder = OperatingSystem.IsLinux()
+            ? builder.UseX11()
+                .With(new X11PlatformOptions
+                {
+                    RenderingMode = Skua.Shared.Avalonia.Utils.UiRendering.UseGpu
+                        ? [X11RenderingMode.Egl, X11RenderingMode.Glx, X11RenderingMode.Software]
+                        : [X11RenderingMode.Software],
+                    EnableIme = false
+                })
+                .UseSkia()
+                .UseHarfBuzz()
+            : builder.UsePlatformDetect().UseHarfBuzz();
+        builder = builder
+            .With(new Win32PlatformOptions
+            {
+                RenderingMode = Skua.Shared.Avalonia.Utils.UiRendering.UseGpu
+                    ? [Win32RenderingMode.AngleEgl, Win32RenderingMode.Software]
+                    : [Win32RenderingMode.Software],
+                CompositionMode = Skua.Shared.Avalonia.Utils.UiRendering.UseGpu
+                    ? [Win32CompositionMode.WinUIComposition, Win32CompositionMode.RedirectionSurface]
+                    : [Win32CompositionMode.RedirectionSurface]
+            });
+#if DEBUG
+        builder = builder.WithDeveloperTools();
+#endif
+        return builder.LogToTrace();
+    }
+}
