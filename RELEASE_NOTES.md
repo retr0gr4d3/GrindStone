@@ -1,3 +1,11 @@
+## GrindStone v1.0.1
+
+### Game Updates
+- GrindStone tells you, in the game chat and the Script log, when SwordShine was updated after your client loaded the game. It checks at every login. Logging in again or changing server keeps the old game, so close and reopen the client to get the new one.
+
+### Name Colours
+- Turning off **Staff Name Colour** or **Upgrade Name Colour** gives your name back the colour the server set for it, instead of white.
+
 ## GrindStone v1.0.0
 
 The first release under GrindStone's own version number. It follows the 2.1.x builds listed below.
