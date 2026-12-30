@@ -454,29 +454,6 @@ public partial class App : Application
         {
             Console.Error.WriteLine($"Startup remote control init failed: {ex.GetType().Name}: {ex.Message}");
         }
-
-        try
-        {
-            IGetScriptsService? getScripts = Ioc.Default.GetService<IGetScriptsService>();
-            if (getScripts is null)
-                return;
-
-            await getScripts.GetScriptsAsync(null, default);
-
-            // Each tab runs as an --embed child process; only the host downloads, so the prompt shows once.
-            if (!Skua.Core.AppStartup.HotKeys.IsHostProcess)
-                return;
-
-            ISettingsService settings = Ioc.Default.GetRequiredService<ISettingsService>();
-            IDialogService dialogService = Ioc.Default.GetRequiredService<IDialogService>();
-            if (settings.Get<bool>("CheckBotScriptsUpdates") && (getScripts.Missing > 0 || getScripts.Outdated > 0)
-                && (settings.Get<bool>("AutoUpdateBotScripts")
-                    || dialogService.ShowMessageBox("Would you like to update your scripts?", "Script Update", true) == true))
-            {
-                await Skua.Core.Services.ScriptStartupUpdater.DownloadMissingAndOutdatedAsync(getScripts, dialogService, reportSuccess: true);
-            }
-        }
-        catch { }
     }
 
     private static void LogEmbeddedLifecycle(string eventName, string? details = null)

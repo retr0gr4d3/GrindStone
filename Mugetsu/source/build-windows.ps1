@@ -80,10 +80,9 @@ if ($PrepareOnly) {
     return
 }
 
-# 4. Build. x86-64-v3 (AVX2) like the released builds unless MUGETSU_TARGET_CPU says otherwise (on ARM64: any
-# ARM64 CPU); paths in the program are shortened.
-$arm64 = [bool](& rustc -vV | Select-String '^host: aarch64-')
-$targetCpu = if ($env:MUGETSU_TARGET_CPU) { $env:MUGETSU_TARGET_CPU } elseif ($arm64) { 'generic' } else { 'x86-64-v3' }
+# 4. Build. x86-64-v3 (AVX2) like the released builds unless MUGETSU_TARGET_CPU says otherwise;
+# paths in the program are shortened.
+$targetCpu = if ($env:MUGETSU_TARGET_CPU) { $env:MUGETSU_TARGET_CPU } else { 'x86-64-v3' }
 $features = '+crt-static'
 if ($env:MUGETSU_TARGET_FEATURES) { $features += ",$env:MUGETSU_TARGET_FEATURES" }
 $flags = @("-Ctarget-feature=$features", "-Ctarget-cpu=$targetCpu",

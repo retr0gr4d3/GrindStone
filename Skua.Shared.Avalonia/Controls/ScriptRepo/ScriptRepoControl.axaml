@@ -8,8 +8,8 @@
              x:Class="Skua.Shared.Avalonia.Controls.ScriptRepo.ScriptRepoControl">
 
     <!-- Search Scripts (client) / Script Repo (Manager): search row, one list (each row: name, full description, path
-         with size and date, all tags; Start / Load / Queue / more always on the right), and a footer with the repo
-         counts and the bulk actions. The Manager hides Start. -->
+         with size and date, all tags; Start / Load / Queue / more always on the right), and a footer with the counts,
+         refresh and the folders. The Manager hides Start. -->
     <Grid RowDefinitions="Auto,*,Auto" Margin="12" RowSpacing="10">
 
         <!-- 1. Search, what it looks in, category, order (name or date) -->
@@ -88,23 +88,16 @@
                                     </MenuItem.Icon>
                                 </MenuItem>
                                 <Separator />
-                                <MenuItem Command="{Binding DownloadCommand}"
-                                          Header="Download Script"
-                                          IsEnabled="{Binding SelectedItem.Downloaded, Converter={x:Static ObjectConverters.IsNull}, FallbackValue=True}">
-                                    <MenuItem.Icon>
-                                        <materialIcons:MaterialIcon Kind="Download" Width="14" Height="14" />
-                                    </MenuItem.Icon>
-                                </MenuItem>
                                 <MenuItem Command="{Binding DeleteCommand}"
                                           Header="Delete Script"
-                                          IsEnabled="{Binding SelectedItem.Downloaded, FallbackValue=False}">
+                                          IsEnabled="{Binding SelectedItem, Converter={x:Static ObjectConverters.IsNotNull}}">
                                     <MenuItem.Icon>
                                         <materialIcons:MaterialIcon Kind="TrashCanOutline" Width="14" Height="14" Foreground="{DynamicResource SkuaDangerBrush}" />
                                     </MenuItem.Icon>
                                 </MenuItem>
                                 <MenuItem Command="{Binding OpenScriptCommand}"
                                           Header="Open in VS Code"
-                                          IsEnabled="{Binding SelectedItem.Downloaded, FallbackValue=False}">
+                                          IsEnabled="{Binding SelectedItem, Converter={x:Static ObjectConverters.IsNotNull}}">
                                     <MenuItem.Icon>
                                         <materialIcons:MaterialIcon Kind="MicrosoftVisualStudioCode" Width="14" Height="14" />
                                     </MenuItem.Icon>
@@ -122,14 +115,11 @@
                                             <TextBlock Text="{Binding FileName}" FontWeight="SemiBold" VerticalAlignment="Center" />
                                             <materialIcons:MaterialIcon Kind="Pin" Width="13" Height="13" Foreground="{DynamicResource SkuaGoldBrush}"
                                                                         IsVisible="{Binding IsPinned}" VerticalAlignment="Center" />
-                                            <Border Classes="chip warning" IsVisible="{Binding Outdated}">
-                                                <TextBlock Text="Update" />
-                                            </Border>
                                             <Border Classes="chip accent" IsVisible="{Binding IsCustom}">
-                                                <TextBlock Text="Local" />
+                                                <TextBlock Text="Custom" />
                                             </Border>
                                         </StackPanel>
-                                        <TextBlock Text="{Binding Info.Description}" FontSize="11" TextWrapping="Wrap"
+                                        <TextBlock Text="{Binding Info.Description}" IsVisible="{Binding Info.Description.Length}" FontSize="11" TextWrapping="Wrap"
                                                    Foreground="{DynamicResource SkuaMutedTextBrush}" />
                                         <!-- Path (never trimmed; wraps at folders), then size and date -->
                                         <Grid ColumnDefinitions="Auto,*" ColumnSpacing="4" Margin="0,2,0,0">
@@ -162,7 +152,7 @@
                                         <Button Classes="skua-button skua-primary w90" Height="30" MinHeight="30"
                                                 IsVisible="{Binding #Root.((scriptRepo:ScriptRepoViewModel)DataContext).ShowStartButton}"
                                                 Command="{Binding StartScriptCommand}" CommandParameter="{Binding .}"
-                                                IsEnabled="{Binding Downloaded}" ToolTip.Tip="Start this script now">
+                                                ToolTip.Tip="Start this script now">
                                             <StackPanel Orientation="Horizontal" Spacing="5">
                                                 <materialIcons:MaterialIcon Kind="Play" Width="15" Height="15" />
                                                 <TextBlock Text="Start" VerticalAlignment="Center" />
@@ -170,7 +160,7 @@
                                         </Button>
                                         <Button Classes="skua-button w90" Height="30" MinHeight="30"
                                                 Command="{Binding LoadScriptCommand}" CommandParameter="{Binding .}"
-                                                IsEnabled="{Binding Downloaded}" ToolTip.Tip="Load into the Script Loader">
+                                                ToolTip.Tip="Load into the Script Loader">
                                             <StackPanel Orientation="Horizontal" Spacing="5">
                                                 <materialIcons:MaterialIcon Kind="FolderOpenOutline" Width="15" Height="15" />
                                                 <TextBlock Text="Load" VerticalAlignment="Center" />
@@ -178,14 +168,14 @@
                                         </Button>
                                         <Button Classes="skua-button w90" Height="30" MinHeight="30"
                                                 Command="{Binding QueueScriptCommand}" CommandParameter="{Binding .}"
-                                                IsEnabled="{Binding Downloaded}" ToolTip.Tip="Add to the Scheduler queue">
+                                                ToolTip.Tip="Add to the Scheduler queue">
                                             <StackPanel Orientation="Horizontal" Spacing="5">
                                                 <materialIcons:MaterialIcon Kind="PlaylistPlus" Width="15" Height="15" />
                                                 <TextBlock Text="Queue" VerticalAlignment="Center" />
                                             </StackPanel>
                                         </Button>
                                         <Button Classes="skua-button" Width="30" Height="30" MinHeight="30" Padding="0" HorizontalContentAlignment="Center"
-                                                ToolTip.Tip="Pin, download, update, VS Code, delete">
+                                                ToolTip.Tip="Pin, VS Code, delete">
                                             <materialIcons:MaterialIcon Kind="DotsHorizontal" Width="16" Height="16" />
                                             <Button.Flyout>
                                                 <MenuFlyout Placement="BottomEdgeAlignedRight">
@@ -196,28 +186,14 @@
                                                         </MenuItem.Icon>
                                                     </MenuItem>
                                                     <Separator />
-                                                    <!-- Download when it isn't local yet; Update re-downloads a local repo script, newer or not
-                                                         (greyed out for custom scripts, which aren't in the repo) -->
-                                                    <MenuItem Header="Download" IsVisible="{Binding !Downloaded}"
-                                                              Command="{Binding #Root.((scriptRepo:ScriptRepoViewModel)DataContext).DownloadCommand}" CommandParameter="{Binding .}">
-                                                        <MenuItem.Icon>
-                                                            <materialIcons:MaterialIcon Kind="Download" Width="14" Height="14" />
-                                                        </MenuItem.Icon>
-                                                    </MenuItem>
-                                                    <MenuItem Header="Update" IsVisible="{Binding Downloaded}" IsEnabled="{Binding CanUpdate}"
-                                                              Command="{Binding #Root.((scriptRepo:ScriptRepoViewModel)DataContext).DownloadCommand}" CommandParameter="{Binding .}">
-                                                        <MenuItem.Icon>
-                                                            <materialIcons:MaterialIcon Kind="Update" Width="14" Height="14" />
-                                                        </MenuItem.Icon>
-                                                    </MenuItem>
-                                                    <MenuItem Header="Open in VS Code" IsEnabled="{Binding Downloaded}"
+                                                    <MenuItem Header="Open in VS Code"
                                                               Command="{Binding #Root.((scriptRepo:ScriptRepoViewModel)DataContext).OpenScriptCommand}" CommandParameter="{Binding .}">
                                                         <MenuItem.Icon>
                                                             <materialIcons:MaterialIcon Kind="MicrosoftVisualStudioCode" Width="14" Height="14" />
                                                         </MenuItem.Icon>
                                                     </MenuItem>
                                                     <Separator />
-                                                    <MenuItem Header="Delete" IsEnabled="{Binding Downloaded}"
+                                                    <MenuItem Header="Delete"
                                                               Command="{Binding #Root.((scriptRepo:ScriptRepoViewModel)DataContext).DeleteCommand}" CommandParameter="{Binding .}">
                                                         <MenuItem.Icon>
                                                             <materialIcons:MaterialIcon Kind="TrashCanOutline" Width="14" Height="14" Foreground="{DynamicResource SkuaDangerBrush}" />
@@ -236,10 +212,10 @@
                     <Panel IsVisible="{Binding IsLoadingScripts}">
                         <StackPanel Spacing="12" HorizontalAlignment="Center" VerticalAlignment="Center"
                                     IsVisible="{Binding !FilteredScripts.Count}">
-                            <materialIcons:MaterialIcon Kind="CloudDownloadOutline" Width="40" Height="40" Foreground="{DynamicResource SkuaMutedTextBrush}" />
+                            <materialIcons:MaterialIcon Kind="FolderSyncOutline" Width="40" Height="40" Foreground="{DynamicResource SkuaMutedTextBrush}" />
                             <TextBlock Text="Loading scripts..." FontSize="14" FontWeight="Bold" HorizontalAlignment="Center" />
                             <ProgressBar IsIndeterminate="True" Height="4" Width="200" HorizontalAlignment="Center" />
-                            <TextBlock Text="Getting the script list, this can take a few seconds." FontSize="12" Foreground="{DynamicResource SkuaMutedTextBrush}"
+                            <TextBlock Text="Reading the Scripts folder." FontSize="12" Foreground="{DynamicResource SkuaMutedTextBrush}"
                                        HorizontalAlignment="Center" />
                         </StackPanel>
                     </Panel>
@@ -250,7 +226,7 @@
                                     IsVisible="{Binding !FilteredScripts.Count}">
                             <materialIcons:MaterialIcon Kind="FolderSearchOutline" Width="40" Height="40" Foreground="{DynamicResource SkuaMutedTextBrush}" />
                             <TextBlock Text="No scripts found" FontSize="14" FontWeight="Bold" HorizontalAlignment="Center" />
-                            <TextBlock Text="Nothing matches the search or category." FontSize="12" Foreground="{DynamicResource SkuaMutedTextBrush}"
+                            <TextBlock Text="Put scripts (.cs files) in the Scripts folder, or change the search or category." FontSize="12" Foreground="{DynamicResource SkuaMutedTextBrush}"
                                        HorizontalAlignment="Center" />
                             <Button Classes="skua-button w140" HorizontalAlignment="Center" Command="{Binding ClearSearchCommand}">
                                 <StackPanel Orientation="Horizontal" Spacing="6">
@@ -262,77 +238,25 @@
                     </Panel>
                 </Grid>
             </Border>
-
-            <!-- Busy: blocks the list until the task ends or is cancelled -->
-            <Border Background="#B0000000" CornerRadius="8" IsVisible="{Binding IsBusy}">
-                <Border Background="{DynamicResource SkuaSurfaceBrush}"
-                        BorderBrush="{DynamicResource SkuaBorderBrush}"
-                        BorderThickness="1"
-                        CornerRadius="12"
-                        Padding="28,24"
-                        HorizontalAlignment="Center"
-                        VerticalAlignment="Center"
-                        MinWidth="320"
-                        MaxWidth="450">
-                    <StackPanel Spacing="16" HorizontalAlignment="Center">
-                        <ProgressBar IsIndeterminate="True" Height="4" Width="240" HorizontalAlignment="Center" />
-                        <TextBlock Text="{Binding ProgressReportMessage, FallbackValue='Processing...'}"
-                                   FontSize="12"
-                                   FontWeight="SemiBold"
-                                   TextAlignment="Center"
-                                   TextWrapping="Wrap" />
-                        <Button Classes="skua-button skua-danger w112" HorizontalAlignment="Center" Command="{Binding CancelTaskCommand}">
-                            <StackPanel Orientation="Horizontal" Spacing="6">
-                                <materialIcons:MaterialIcon Kind="Cancel" Width="14" Height="14" />
-                                <TextBlock Text="Cancel" VerticalAlignment="Center" />
-                            </StackPanel>
-                        </Button>
-                    </StackPanel>
-                </Border>
-            </Border>
         </Grid>
 
-        <!-- 3. Repo counts and bulk actions -->
-        <Grid Grid.Row="2" ColumnDefinitions="*,Auto,Auto,Auto,Auto" ColumnSpacing="6" IsEnabled="{Binding !IsBusy}">
+        <!-- 3. Counts, refresh and folders -->
+        <Grid Grid.Row="2" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="6" IsEnabled="{Binding !IsBusy}">
             <TextBlock Grid.Column="0" FontSize="11" VerticalAlignment="Center" Foreground="{DynamicResource SkuaMutedTextBrush}"
                        TextTrimming="CharacterEllipsis">
                 <Run Text="{Binding ScriptQuantity, StringFormat='{}{0:N0} scripts'}" />
                 <Run Text="·" />
-                <Run Text="{Binding DownloadedQuantity, StringFormat='{}{0:N0} local'}" />
-                <Run Text="·" />
                 <Run Text="{Binding PinnedQuantity, StringFormat='{}{0:N0} pinned'}" />
-                <Run Text="·" />
-                <Run Text="{Binding OutdatedQuantity, StringFormat='{}{0:N0} updates'}" Foreground="{DynamicResource SkuaWarningBrush}" />
             </TextBlock>
-            <Button Grid.Column="1" Classes="skua-button small w112" Command="{Binding UpdateAllCommand}"
-                    ToolTip.Tip="Download every script that has an update">
-                <StackPanel Orientation="Horizontal" Spacing="5">
-                    <materialIcons:MaterialIcon Kind="Update" Width="14" Height="14" />
-                    <TextBlock Text="Update all" VerticalAlignment="Center" />
-                </StackPanel>
-            </Button>
-            <Button Grid.Column="2" Classes="skua-button small w112" Command="{Binding DownloadAllCommand}"
-                    ToolTip.Tip="Download every script you don't have, and every update">
-                <StackPanel Orientation="Horizontal" Spacing="5">
-                    <materialIcons:MaterialIcon Kind="DownloadMultiple" Width="14" Height="14" />
-                    <TextBlock Text="Download all" VerticalAlignment="Center" />
-                </StackPanel>
-            </Button>
-            <Button Grid.Column="3" Classes="skua-button small" Width="26" Padding="0" HorizontalContentAlignment="Center"
-                    Command="{Binding RefreshScriptsCommand}" ToolTip.Tip="Fetch the latest script list from the repo">
+            <Button Grid.Column="1" Classes="skua-button small" Width="26" Padding="0" HorizontalContentAlignment="Center"
+                    Command="{Binding RefreshScriptsCommand}" ToolTip.Tip="Read the Scripts folder again">
                 <materialIcons:MaterialIcon Kind="Refresh" Width="14" Height="14" />
             </Button>
-            <Button Grid.Column="4" Classes="skua-button small" Width="26" Padding="0" HorizontalContentAlignment="Center"
+            <Button Grid.Column="2" Classes="skua-button small" Width="26" Padding="0" HorizontalContentAlignment="Center"
                     ToolTip.Tip="More">
                 <materialIcons:MaterialIcon Kind="DotsHorizontal" Width="14" Height="14" />
                 <Button.Flyout>
                     <MenuFlyout Placement="TopEdgeAlignedRight">
-                        <MenuItem Header="Update dates from Git" Command="{Binding UpdateDatesCommand}">
-                            <MenuItem.Icon>
-                                <materialIcons:MaterialIcon Kind="CalendarSyncOutline" Width="14" Height="14" />
-                            </MenuItem.Icon>
-                        </MenuItem>
-                        <Separator />
                         <MenuItem Header="Set custom scripts folder..." Command="{Binding AddCustomFolderCommand}">
                             <MenuItem.Icon>
                                 <materialIcons:MaterialIcon Kind="FolderPlus" Width="14" Height="14" />

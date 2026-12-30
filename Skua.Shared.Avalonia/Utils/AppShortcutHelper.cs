@@ -83,7 +83,7 @@ public static class AppShortcutHelper
                                 // Fix legacy/buggy shortcut that pointed to manager instead of client
                                 existingLink.Target = clientExe;
                                 existingLink.WorkingDirectory = appDir;
-                                existingLink.Description = "GrindStone - AQW Client";
+                                existingLink.Description = "GrindStone - SwordShine Client";
                                 existingLink.IconPath = clientExe;
                                 existingLink.IconIndex = 0;
                                 existingLink.Save();
@@ -107,7 +107,7 @@ public static class AppShortcutHelper
                             using var clientLink = new ShellLink();
                             clientLink.Target = clientExe;
                             clientLink.WorkingDirectory = appDir;
-                            clientLink.Description = "GrindStone - AQW Client";
+                            clientLink.Description = "GrindStone - SwordShine Client";
                             clientLink.IconPath = clientExe;
                             clientLink.IconIndex = 0;
                             clientLink.Save(clientLnk);

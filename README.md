@@ -1,115 +1,158 @@
 # GrindStone
 
-> **This client plays [SwordShine](https://swordshine.online), not the official AQW.** The game, map files, login and server list all come from `swordshine.online`. Logging in with an account saved for AQW sends that name and password to SwordShine, so remove those and add your SwordShine accounts.
->
-> Quests whose requirements are met are handed in automatically while no script is running. Turn it off in `Options` > `Game` > `Gameplay & Character`. Quests with a choice of reward are left for you.
+GrindStone is the desktop client for [SwordShine](https://swordshine.online), made for its players by a SwordShine developer. It runs the game, lets you play several accounts side by side, and can automate the grind with scripts.
 
-> **Note:** This project is **Vibe Coded**—built through AI-assisted development, and pure momentum.
+**[Download the latest release](https://github.com/retr0gr4d3/GrindStone/releases)** for Windows or Linux.
 
-A feature-rich, high-performance rehaul of [auqw/skua](https://github.com/auqw/skua) (v1.4.3.0), building upon the early Avalonia port by [ArrowDev](https://github.com/ArrowDev123/Skua) (BlackArrow on Discord). Upgraded with native multi-client army orchestration, headless performance, and core stability fixes.
+> **SwordShine only.** The game, login, maps and server list all come from `swordshine.online`. GrindStone does not connect to the official AdventureQuest Worlds, so use your SwordShine account. If you bring over accounts saved for AQW, remove them: logging in would send that name and password to SwordShine.
 
----
+## Contents
 
-## The Avalonia UI Rehaul (What's New in 2.0)
-GrindStone has officially transitioned away from legacy WPF to a ground-up modern desktop architecture:
+- [Install](#install)
+- [First steps](#first-steps)
+- [Features](#features)
+- [Scripts](#scripts)
+- [Making scripts with Omniscope](#making-scripts-with-omniscope)
+- [Class skill sets](#class-skill-sets)
+- [Remote control](#remote-control)
+- [Where your files are](#where-your-files-are)
+- [Building from source](#building-from-source)
+- [Terms, licences and credits](#terms-licences-and-credits)
 
-* 🎨 **Modern Fluent Avalonia Shell:** Completely redesigned from scratch using **Avalonia 11**. Features a sleek, modern dark glassmorphism theme, crisp typography, responsive layout scaling, and smooth animations.
-* ⚡ **Unified Multi-Client Tabbed Host:** Native multi-client workspace (`TabbedHostWindow`) with dynamic scrollable tabs, instant 1-click tab creation, and seamless instance management without overlapping taskbar clutter. Drag a tab out to give it a window of its own, or onto another window's tabs to put it back, like browser tabs; the account keeps running throughout.
-* 🌐 **Global Army Controls:** Integrated top-bar Army Control hub (`Start All`, `Stop All`, `Load Script to All`, `Army Scheduler`, `Jump All to Map/Player`, and synchronized `Headless / Hide Players` toggles).
-* ⊞ **Adaptive Multi-Instance Grid View:** View and monitor entire armies simultaneously in a clean, auto-fitting single-window grid layout.
+## Install
 
----
+### Windows (10 or 11, 64-bit)
 
-## Skua Architecture Comparison
-The following overview compares the systems and core features between the legacy WPF `auqw/skua` client and GrindStone.
+| File | What it is |
+| :--- | :--- |
+| `GrindStone-win-Setup.exe` | The installer (recommended). Adds shortcuts and keeps itself up to date. |
+| `GrindStone-win-Portable.zip` | No installation. Extract it anywhere and run `GrindStone.Manager.exe`. |
 
-### Quality of Life & Features
-| Feature | Original (Legacy WPF) | GrindStone (Avalonia) |
-| :--- | :--- | :--- |
-| **UI Framework & Design** | Legacy WPF framework. | **Rebuilt in Avalonia UI.** Features sleek Fluent dark styling, smooth animations, and hardware acceleration. |
-| **Account Tabs & Multi-Client** | Required running individual separate windows which clutter the screen and taskbar. | Native `TabbedHostWindow` host with dynamic SWF patching and horizontal tab bar, on Windows and Linux. Tabs drag out into their own window and back again (or use the tab menu's *Move to New Window* / *Move to Window*), and Army Control still reaches every account in every window. |
-| **Army Control & Navigation** | Required managing each client independently. | Features a Script Scheduler to broadcast schedules, "Load Script to All", strict login validation, separate Map and Cell input boxes for exact room placement (`teleport across rooms inside your current map without reloading`), exact spawn/pad targeting (`e.g. Boss, Left`), a dedicated `"Jump All to Player..."` option (`instant 1-click /goto commands across all tabs`), and a robust IPC system across tabs. |
-| **Smart Grid View** | Required managing dozens of overlapping individual windows. | Consolidates all active accounts into a clean, clutter-free grid inside a single window to monitor a full army at once. |
-| **Headless Mode** | Full-screen rendering; high resource demand per instance. | Introduced a 1x1 hidden pixel viewport, forcing Flash to bypass geometry/blitting and significantly reducing resource consumption. |
-| **Discord Integration** | Lacked native capability. | `DiscordWebhookService` integrated natively. Features rich visual embed cards (`Script Started`, `Farming Session Concluded`, `Scheduler Paused`), automatic rate-limiting (`HTTP 429`) retry loops, a threaded queue structure to prevent dropped packets, and `CachedUsername` preservation so webhooks and script status alerts always display your character's real username after disconnections. |
-| **Script Scheduling** | Required manual initialization and supervision with static script options. | Added autonomous script queuing with independent option profiles, custom display names, save/load playlist states, `SilentConfig` unattended execution (`popup modal windows automatically suppressed so overnight farming never stalls`), smart auto-relogin collision protection (`resumption recognition prevents skipped items when reconnecting during playlists`), plain-English error unwrapping, and automatic paused state monitoring (`Scheduler Paused`). |
-| **Script Repository & Sorting** | Basic navigation; crash-prone when downloading all scripts; cache sizing hides scripts. | Upgraded `ScriptRepoViewModel` with search-as-you-type filtering, category filters, and ascending/descending sorting. Fixed semaphore lifecycle crashes during "Download All" and repaired cache sizing so community scripts are never hidden. |
-| **Pause Functionality** | Could only fully Stop scripts, entirely losing current progression. | Built a native `Pause` feature that safely freezes the execution thread in place, letting you interact with menus and resume later. |
-| **Streamer Mode** | Basic privacy capabilities. | Actively scrubs character names, guild tags, room numbers, and disables chat via background asynchronous Flash injection. |
-| **Auto-Relogin Resilience** | Basic relogin handling prone to freezing during network timeouts. | Redesigned with asynchronous task scheduling, dynamic alternative server selection, and fallback socket injection. Upgraded with staggered multi-account batch launches (`500ms–900ms stagger paired with retry jitter to prevent server rate-limiting`), an active `"Stuck on Login"` monitor (`automatic UI reset and rescue if authentication hangs above 5 seconds`), and synchronized character data buffering (`waiting for server list readiness before joining to completely eliminate "Character Data Could Not Be Loaded" errors`). |
-| **Reorganized Navigation & UI** | Default top menu navigation. | Reorganized left-to-right based on workflow priority (`Scripts`, `Options`, `Tools & Helpers`, `Combat`, `Bank`, `Diagnostics`, `Plugins`). Features instant batch-loading for the Daily Tracker window, categorized daily vs. weekly ultra boss lockouts, and a unified developer diagnostics workspace (`Logs, Console, Spammer, Logger, Interceptor`). |
-| **Loadouts Manager** | Non-existent or fully manual. | Fully automates item equipping and dynamic (Forge) enhancements natively via C#. Features a smart banking algorithm, missing gear alerts, and state restoration. |
-| **Custom Scripts Loader** | Only supported official repository scripts. | Natively load individual local scripts or custom script directories directly into the UI, complete with safe file deletion prompts and ghost entry cleanup. |
-| **Custom Hotkeys** | Relied on static, hardcoded keyboard shortcuts. | Replaced static keybinds with a dynamic cross-window `IHotKeyService` supporting global army toggles, multi-client broadcast triggers, and user-customizable bindings. |
+Both need the **[.NET 10 Desktop Runtime (x64)](https://dotnet.microsoft.com/download/dotnet/10.0)**. Flash is not needed: the game runs in the player that comes with GrindStone. ARM PCs run the same x64 files.
 
----
+### Linux (beta, 64-bit)
 
-### Performance & Engine Optimizations
+Download `GrindStone-<version>-linux-x64.tar.gz`, extract it and run `./GrindStone`. It needs a distribution from about 2022 or later with ICU (`libicu`), and Vulkan or OpenGL. On Wayland it uses XWayland. Omniscope is only in the Windows version for now.
 
-* **Combat Cooldown Deadlock & Race Elimination:** Reworked Global Cooldown (`GCD`) index checks in `AdvancedSkillCommand.cs` by verifying skill readiness (`isOK` and Flash `canUseSkill`) before advancing rotation indices, completely eliminating endless Auto-Attack loops (`Only using autoattack`). Enforced a 3.5-second bounded safety ceiling in `ScriptSkill.cs` (`Wait.ForTrue`) so background threads break cleanly and trigger `OnTargetReset()` during monster death or UI lockups without deadlocking or freezing your character.
-* **ActionScript 3 (SWF) Garbage Collection & Animation Protection:** Throttled Flash display tree inspection modules (`DisableFX` and `HidePlayers`) down to synchronized 2 FPS checks, cutting string allocations and Flash garbage collection overhead by over 93% to prevent overnight out-of-memory crashes. Disabled destructive animation clipping (`OptimizePlayers`) so room and character poses keep playing smoothly during map transitions, and added strict null safety checks in `RemoteRegistry.as` (`destroy()` and `ext_destroy()`) and `Player.as` (`isKicked()`) to eliminate Flash `Error #1009` crashes.
-* **C# / .NET Core Concurrency & Memory Upgrades:** Added automatic Large Object Heap cache clearing for dynamic XML game queries (`getGameObject`), fast multi-file `#include` dependency preprocessing, accurate `ScriptWait` loop math (`dividing timeout arguments by 100 instead of 1000`), and thread-safe COM dispatching across UI boundaries while keeping background script threads thread-safe.
-* **SWF Memory Caching:** Implemented `PreloadSwf()` in `FlashUtil.cs` to cache files directly in RAM, accelerating instance launches. Enforced `WMode="direct"` for hardware-accelerated rendering.
-* **Optimized Memory Management:** Mitigated memory leaks in the Avalonia client by properly managing subscriber lifecycles on `StrongReferenceMessenger` and using WeakReference patterns, preventing slowdowns over multi-day sessions.
-* **Fluid Asynchronous Operations:** Replaced blocking `Thread.Sleep` calls with non-blocking `await Task.Delay` across automated hunting loops, freeing up thread-pool resources and reducing UI micro-stutters.
-* **Clean Task Lifecycles & UI Decoupling:** Overhauled background processes (like `DailyTracker` and `SingleInstanceWatcher`) to respect cancellation tokens and fully decouple heavy game-state checks from the main rendering thread.
-* **Network Proxy Optimization:** Refactored `CaptureProxy.cs` to utilize `Encoding.UTF8.GetBytes()` for packet conversion, minimizing latency during high-traffic sessions.
-* **GitHub Script Caching Engine:** Engineered `ScriptDates.json` to store metadata and track SHA hashes. Intelligent API querying conserves rate limits and provides graceful UI fallbacks on connection failure.
-* **Background Connection Stability:** Repositions inactive clients off-screen and uses an Avalonia `DispatcherTimer` to ping the `isLoggedIn` COM interface every 500ms, preventing OS-level socket throttling.
-* **Active Memory Management:** Introduced `MemoryUtils.cs` to periodically trim the application’s working set, ensuring RAM stability during long, multi-day farming sessions.
-* **Asynchronous Flash Injection:** Built a background loop to actively override ActionScript 3 variables (e.g., `world.strMapName`) every 500ms to maintain privacy in Streamer Mode.
-* **Velopack Deployment Architecture:** Fully migrated deployment infrastructure to Velopack. Enables 1-click silent installs, automatic desktop shortcuts, zero-install portable zip generation, and built-in background auto-updating via GitHub Releases API.
-* **And Many More:** Dozens of underlying architectural, thread-safety, and runtime stability enhancements across the entire framework.
+## First steps
 
----
+1. Open **GrindStone Manager** and add your SwordShine account in **Accounts**.
+2. Launch it. Each account opens as a tab in one window.
+3. To run a script, open **Scripts > Script Loader**, load a `.cs` file and start it.
 
-## Installation & Downloads
+Quests whose requirements are met are handed in for you while no script is running, except quests that let you choose a reward. You can turn this off in **Options > Game > Gameplay & Character**.
 
-Pre-built binaries are available on the [**Releases**](https://github.com/retr0gr4d3/GrindStone/releases) page:
+## Features
 
-* **`GrindStone-win-Setup.exe` (Recommended):** 1-click Windows installer. Installs cleanly to `%LocalAppData%\GrindStone`, provisions Desktop and Start Menu shortcuts, and enables seamless background auto-updating.
-* **`GrindStone-win-Portable.zip`:** Zero-install portable package. Extract anywhere and launch `GrindStone.Manager.exe` or `GrindStone.exe`.
-* **`GrindStone-win-arm64-Setup.exe` / `GrindStone-win-arm64-Portable.zip` (Windows on Arm):** The same two packages for PCs with an ARM64 processor, such as Snapdragon laptops.
-* **`GrindStone-<version>-linux-x64.tar.gz`, or `-linux-arm64.tar.gz` for ARM64 (Linux, beta):** Extract it and run `./GrindStone` in the `GrindStone` folder. It opens the same tabbed host as on Windows, one tab per account, with the game inside each tab (through X11; Wayland desktops run it with XWayland); launching GrindStone again adds a tab to the open host. Needs a 64-bit distribution from about 2022 on with ICU (`libicu`), and Vulkan or OpenGL for the game. To build it yourself on Linux: `./package-linux.sh`.
+**Several accounts at once**
+- Every account is a tab. Drag a tab out for its own window, or view all of them in a grid.
+- Quick Launch (`Ctrl+Shift+L`) starts saved accounts or whole groups.
+- Army controls start, stop or load scripts, log in, travel and change server for every tab together.
+- The ButlerV5 plugin makes your other accounts follow and fight beside a main one.
 
----
+**Automation**
+- Script queue, army queue and a Task Scheduler for timed runs.
+- Named option profiles, so one script can have different settings per account.
+- Pause and resume, automatic relogin, and a watchdog that recovers stuck scripts.
+- Discord webhook messages for script starts, stops, crashes, relogs and chosen drops.
 
-## Building the Project
+**Playing**
+- Loadouts that equip a full set and apply its enhancements.
+- Fast travel, drop and junk item lists, live statistics, inventory goals and a calendar of resets.
+- Daily & Weekly Tracker and Cosmetics plugins.
+- Themes, and a hotkey for nearly every action.
 
-### Automated Release Packaging (1-Click)
-Run the release packager in the root folder to compile the solution and produce full Velopack installer artifacts:
+**Lighter on your PC**
+- Headless mode and hidden tabs lower the frame rate and quality to save processor and graphics work.
+- Streamer Mode hides names, guilds, room numbers and chat.
 
-```cmd
-Publish-Release.bat
-```
-Output binaries and installers are generated into the `Build\Releases\` folder.
+## Scripts
 
-### Fast Local Dev Build
-To build and stage binaries into `Build\` for immediate local testing:
+GrindStone comes without ready-made farming scripts and never downloads any. You make your own with Omniscope, write them, or add files you got elsewhere.
 
-```cmd
-BuildProject.bat
-```
+- Put `.cs` files in `%AppData%\GrindStone\Scripts`, or choose a custom folder in **Search Scripts**.
+- **Search Scripts** lists them with search, categories, pins and sorting.
+- Scripts are programs that run on your PC with your rights. Only run ones from people you trust.
+- Scripts written for Skua often ask for a newer Skua version in their header and are refused. They were also written for AQW, so expect to adapt them.
 
-### Manual (CLI)
-```bash
-dotnet build Skua.sln -c Release -p:WarningLevel=0 --nologo
-```
+A few support files are included because Omniscope's generators, the scripts they write and Loadouts need them: `CoreBots.cs`, `CoreFarms.cs`, `CoreAdvanced.cs`, `CoreStory.cs` and `Tools/ForDevelopers`. GrindStone puts them in your Scripts folder. If an update replaces one that you changed, your copy is kept beside it as `.old`.
 
----
+## Making scripts with Omniscope
 
-## Credits & Acknowledgements
+Omniscope is a plugin that shows what the game knows: monsters, drops, quests, shops, items and map data. It can turn that into scripts, using data read from SwordShine while you are logged in.
 
-* **[auqw/skua](https://github.com/auqw/skua)** — Original Skua framework and core botting API.
-* **[ArrowDev](https://github.com/ArrowDev123/Skua) (BlackArrow on Discord)** — Early Avalonia UI port foundation.
-* **[Retr0gr4d3](https://github.com/Retr0gr4d3)** — Client overhaul: engineered the multi-client tabbed host, army controls & grid view, headless mode, autonomous script scheduler, repaired broken subsystems & crash loops, and modernized the desktop UI with Avalonia. Also moved the game to Ruffle and implemented Linux support.
+1. Log in, join the map and open **Omniscope** from the **Plugins** menu.
+2. In the map section, use one of these:
+   - **Generate Current Map Quests** or **Generate Map Quests** writes a script for the map's quest chain.
+   - **Scan Current Map Shops**, then **Generate Merge Shop**, writes a script that farms and buys from a merge shop.
+3. The result is saved in `Scripts\WIP`.
 
----
+Check a generated script before you rely on it. Where the generator could not work out how to get an item, it leaves a comment starting with `FILL_` for you to complete.
 
-### Copyright & Disclaimer
+## Class skill sets
 
-**Educational & Personal Use Only:** This project is a derivative of [auqw/skua](https://github.com/auqw/skua) and is provided "as-is" under the MIT License. I do not claim ownership of the original assets, game data, or the intellectual property of the game developers.
+Skill sets for 269 classes are included. Change them or add your own in **Combat > Skills**. Yours are saved separately and go on top, so updates never overwrite them, and **Reset** brings back the included ones.
 
-**Game player:** the game runs in a separate program, the Skua build of [Mugetsu](https://github.com/mugetsu-aqw/mugetsu) (a modified [Ruffle](https://ruffle.rs)), shipped in the `player` folder. It is licensed under the GPL-3.0, separately from GrindStone; its full source is in the [`Mugetsu`](Mugetsu) folder, and its license texts are in `player\LICENSES`.
- 
-**Disclaimer:** Use of this software may violate the Terms of Service of the associated game. The author assumes no responsibility for any account actions, bans, or other consequences taken by game developers against users of this software. By using this tool, you acknowledge that you do so entirely at your own risk. If your PC decides to commit a toaster bath, that is not my problem.
+## Remote control
+
+You can control your accounts from a phone. It is off by default:
+
+1. Turn on **Remote Control Server Enabled** in **Options > Application**, then restart GrindStone and the Manager.
+2. On the phone, open `http://<your PC's address>:8088` in a browser, or use the Android app [`skua-remote.apk`](skua-remote.apk).
+
+> **There is no password.** While it is on, anyone on the same network can control your accounts. Leave it off on shared or public networks, and never forward its port to the internet.
+
+## Where your files are
+
+Everything is in `%AppData%\GrindStone` on Windows and `~/.config/GrindStone` on Linux.
+
+| Path | Contents |
+| :--- | :--- |
+| `Scripts` | Your scripts and the included support files |
+| `UserAdvancedSkills.json` | Your changes to the class skill sets |
+| `plugins`, `themes`, `options` | Plugins, themes and script options |
+| `Skua.settings.json` | Settings and saved accounts |
+
+## Building from source
+
+You need Windows, git and the [.NET 10 SDK](https://dotnet.microsoft.com/download/dotnet/10.0). The first build also builds the game player, which takes long and needs Rust and Java. [`BuildTools/README.md`](BuildTools/README.md) lists the exact versions.
+
+| Command | Result |
+| :--- | :--- |
+| `SpeedBuildProject.bat` | Builds your working copy into `Build` |
+| `BuildProject.bat` | On `main`, pulls the latest changes first; then builds and starts GrindStone |
+| `Publish-Release.bat` | Creates the installer and portable zip in `Build\Releases` |
+| `./package-linux.sh` | Creates the Linux package (run it on Linux) |
+| `dotnet test Skua.Tests` | Runs the tests |
+
+Pushing a tag such as `v1.0.0` makes GitHub Actions build and publish the release.
+
+The projects are still named `Skua.*` inside, because scripts and plugins refer to those names.
+
+| Folder | Contents |
+| :--- | :--- |
+| `Skua.App.Avalonia` | The game client |
+| `Skua.Manager.Avalonia` | GrindStone Manager |
+| `Skua.Core*`, `Skua.Shared.Avalonia` | Script engine, game interface and shared windows |
+| `Skua.Plugin.*` | ButlerV5, Cosmetics, Daily Tracker and Omniscope |
+| `Scripts` | The support files that come with GrindStone |
+| `Mugetsu` | The game player's source |
+| `Skua.App.Android` | The Android remote control app |
+
+## Terms, licences and credits
+
+**Using GrindStone on SwordShine is allowed.** It is a client provided for SwordShine by one of its developers, and using it, scripts included, does not break SwordShine's terms of service. This applies to SwordShine only. The software is provided as is, without warranty.
+
+**Licences.** GrindStone is based on [Skua](https://github.com/auqw/skua) and is under the MIT License. Two programs that come with it have their own licence:
+- The game player is a build of [Mugetsu](https://github.com/mugetsu-aqw/mugetsu), based on [Ruffle](https://ruffle.rs), under the GPL-3.0. Its source is in [`Mugetsu`](Mugetsu) and its licence texts are in `player\LICENSES`.
+- [FFDec](https://github.com/jindrapetrik/jpexs-decompiler), which Omniscope uses to read game files, is under the GPL-3.0 and its library under the LGPL-3.0. Licence texts are in `FFDec\lib`.
+
+**Credits**
+- [Retr0gr4d3](https://github.com/Retr0gr4d3): GrindStone
+- [Skua](https://github.com/auqw/skua) and its [Scripts](https://github.com/auqw/Scripts) contributors: the original client, the Core scripts, the script generators and the class skill sets
+- [ArrowDev](https://github.com/ArrowDev123/Skua): the early Avalonia port
+- l0newolf12: ButlerV5
+- Lord Exelot: Cosmetics, with Retr0gr4d3
+- stinxts: much of the 2.1.7 work
+
+GrindStone is developed with the help of AI tools.

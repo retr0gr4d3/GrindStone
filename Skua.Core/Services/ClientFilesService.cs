@@ -37,14 +37,7 @@ public class ClientFilesService : IClientFilesService
 
     public void CreateFiles()
     {
-        if (!File.Exists(ClientFileSources.SkuaAdvancedSkillsFile))
-        {
-            string rootAdvancedSkillsFile = Path.Combine(AppContext.BaseDirectory, "AdvancedSkills.json");
-            if (File.Exists(rootAdvancedSkillsFile))
-                File.Copy(rootAdvancedSkillsFile, ClientFileSources.SkuaAdvancedSkillsFile);
-            else
-                File.Create(ClientFileSources.SkuaAdvancedSkillsFile);
-        }
+        BundledScripts.Install();
 
         if (!File.Exists(ClientFileSources.SkuaQuestsFile))
         {

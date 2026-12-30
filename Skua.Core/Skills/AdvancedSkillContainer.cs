@@ -4,19 +4,22 @@ using Skua.Core.Interfaces;
 using Skua.Core.Models;
 using Skua.Core.Models.Skills;
 using System.Text.Json;
-using System.Text.Json.Nodes;
 
 namespace Skua.Core.Skills;
 
+/// <summary>
+/// The class skill sets: the baseline shipped with GrindStone, with the user's own changes on top. Only the changes are
+/// saved, so a new GrindStone version brings new baseline sets without touching what the user made.
+/// </summary>
 public class AdvancedSkillContainer : ObservableRecipient, IAdvancedSkillContainer, IDisposable
 {
     private List<AdvancedSkill> _loadedSkills = new();
-    private readonly string _defaultSkillsSetsPath;
+    private readonly string _baselinePath;
     private readonly string _userSkillsSetsPath;
     private CancellationTokenSource? _saveCts;
     private Task? _saveTask;
-    private AdvancedSkillsConfigJson? _jsonConfig;
-    private string? _loadedFilePath;
+    private readonly Func<bool> _useFunctionBasedSkills;
+    private bool _skillsLoaded;
 
     public List<AdvancedSkill> LoadedSkills
     {
@@ -25,101 +28,57 @@ public class AdvancedSkillContainer : ObservableRecipient, IAdvancedSkillContain
     }
 
     public AdvancedSkillContainer()
-    {
-        _defaultSkillsSetsPath = ClientFileSources.SkuaAdvancedSkillsFile;
-        _userSkillsSetsPath = Path.Combine(ClientFileSources.SkuaDIR, "UserAdvancedSkills.json");
+        : this(
+            Path.Combine(AppContext.BaseDirectory, "AdvancedSkills.json"),
+            ClientFileSources.SkuaDIR,
+            () => Ioc.Default.GetService<IScriptOption>()?.UseFunctionBasedSkills == true)
+    { }
 
-        string rootDefaultSkills = Path.Combine(AppContext.BaseDirectory, "AdvancedSkills.json");
-        if (File.Exists(rootDefaultSkills) && !File.Exists(_defaultSkillsSetsPath))
-        {
-            File.Copy(rootDefaultSkills, _defaultSkillsSetsPath, true);
-        }
+    /// <param name="baselinePath">The skill sets shipped with GrindStone; never written to.</param>
+    /// <param name="dataFolder">The folder with the user's changes (UserAdvancedSkills.json).</param>
+    /// <param name="useFunctionBasedSkills">Whether the function-based skills option is on: no sets are loaded then.</param>
+    public AdvancedSkillContainer(string baselinePath, string dataFolder, Func<bool> useFunctionBasedSkills)
+    {
+        _useFunctionBasedSkills = useFunctionBasedSkills;
+        _baselinePath = baselinePath;
+        _userSkillsSetsPath = Path.Combine(dataFolder, "UserAdvancedSkills.json");
+        ConvertFullCopy(Path.Combine(dataFolder, "AdvancedSkills.json"));
         LoadSkills();
-
-        // Refresh source skills in the background on startup so users receive new classes without deleting local files.
-        _ = RefreshDefaultSkillsAsync();
     }
 
-    private static async Task WriteFileAtomicallyAsync(string filePath, string contents)
-    {
-        string fullPath = Path.GetFullPath(filePath);
-        string directory = Path.GetDirectoryName(fullPath)
-            ?? throw new IOException($"Could not determine the directory for '{fullPath}'.");
-        Directory.CreateDirectory(directory);
-
-        string temporaryPath = Path.Combine(directory, $".{Path.GetFileName(fullPath)}.{Guid.NewGuid():N}.tmp");
-        try
-        {
-            await File.WriteAllTextAsync(temporaryPath, contents);
-
-            if (File.Exists(fullPath))
-                File.Replace(temporaryPath, fullPath, null);
-            else
-                File.Move(temporaryPath, fullPath);
-        }
-        finally
-        {
-            if (File.Exists(temporaryPath))
-                File.Delete(temporaryPath);
-        }
-    }
-
-    private async Task RefreshDefaultSkillsAsync()
+    // Earlier versions kept a copy of the default sets in the data folder and a full copy of them, with the user's
+    // changes, in the user's file. What is the same in both was never changed by the user.
+    private void ConvertFullCopy(string oldDefaultsPath)
     {
         try
         {
-            ISettingsService settings = Ioc.Default.GetRequiredService<ISettingsService>();
-            if (!settings.Get<bool>("CheckAdvanceSkillSetsUpdates", false) ||
-                !settings.Get<bool>("AutoUpdateAdvanceSkillSetsUpdates", false))
+            if (!File.Exists(oldDefaultsPath))
                 return;
 
-            IGetScriptsService getScripts = Ioc.Default.GetRequiredService<IGetScriptsService>();
-            if (!await getScripts.UpdateSkillSetsFile() || !File.Exists(_defaultSkillsSetsPath))
-                return;
-
-            string defaultJson = await File.ReadAllTextAsync(_defaultSkillsSetsPath);
-            if (!File.Exists(_userSkillsSetsPath))
+            if (File.Exists(_userSkillsSetsPath))
             {
-                await WriteFileAtomicallyAsync(_userSkillsSetsPath, defaultJson);
-            }
-            else
-            {
-                JsonObject defaults = JsonNode.Parse(defaultJson) as JsonObject
-                    ?? throw new JsonException("AdvancedSkills.json did not contain a JSON object.");
-                string userJson = await File.ReadAllTextAsync(_userSkillsSetsPath);
-                JsonObject user = JsonNode.Parse(userJson) as JsonObject
-                    ?? throw new JsonException("UserAdvancedSkills.json did not contain a JSON object.");
-
-                // Add newly published classes/modes while preserving existing user customizations.
-                foreach (KeyValuePair<string, JsonNode?> classEntry in defaults)
-                {
-                    if (classEntry.Value is not JsonObject defaultModes)
-                        continue;
-
-                    if (user[classEntry.Key] is not JsonObject userModes)
-                    {
-                        user[classEntry.Key] = defaultModes.DeepClone();
-                        continue;
-                    }
-
-                    foreach (KeyValuePair<string, JsonNode?> modeEntry in defaultModes)
-                    {
-                        if (userModes[modeEntry.Key] == null && modeEntry.Value != null)
-                            userModes[modeEntry.Key] = modeEntry.Value.DeepClone();
-                    }
-                }
-
-                string mergedJson = user.ToJsonString(new JsonSerializerOptions { WriteIndented = true });
-                await WriteFileAtomicallyAsync(_userSkillsSetsPath, mergedJson);
+                Dictionary<SkillKey, AdvancedSkill> oldDefaults = ReadSkills(oldDefaultsPath, out _).ToDictionary(KeyOf);
+                IEnumerable<AdvancedSkill> changed = ReadSkills(_userSkillsSetsPath, out _)
+                    .Where(s => !oldDefaults.TryGetValue(KeyOf(s), out AdvancedSkill? old) || !SameContent(s, old));
+                if (oldDefaults.Count > 0)
+                    WriteChanges(changed, []);
             }
 
-            LoadSkills();
+            File.Move(oldDefaultsPath, Path.ChangeExtension(oldDefaultsPath, ".old.json"), true);
         }
-        catch
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            // Keep the last known-good local skills if the source cannot be reached or parsed.
+            // Another tab is converting it, or the folder is read-only: the full copy still works as changes
         }
     }
+
+    private readonly record struct SkillKey(string ClassName, ClassUseMode Mode);
+
+    // Scripts look classes up ignoring case, so the sets are matched the same way
+    private static SkillKey KeyOf(AdvancedSkill skill) => new(skill.ClassName.ToUpperInvariant(), skill.ClassUseMode);
+
+    private static bool SameContent(AdvancedSkill a, AdvancedSkill b)
+        => a.Skills == b.Skills && a.SkillTimeout == b.SkillTimeout && a.SkillUseMode == b.SkillUseMode && a.ResetComboOnTargetChange == b.ResetComboOnTargetChange;
 
     public void Add(AdvancedSkill skill)
     {
@@ -147,18 +106,6 @@ public class AdvancedSkillContainer : ObservableRecipient, IAdvancedSkillContain
         Save();
     }
 
-    private void _CopyDefaultSkills()
-    {
-        IGetScriptsService getScripts = Ioc.Default.GetRequiredService<IGetScriptsService>();
-        if (!File.Exists(_defaultSkillsSetsPath))
-            getScripts.UpdateSkillSetsFile().GetAwaiter().GetResult();
-
-        if (File.Exists(_userSkillsSetsPath))
-            File.Delete(_userSkillsSetsPath);
-
-        File.Copy(_defaultSkillsSetsPath, _userSkillsSetsPath);
-    }
-
     public async void SyncSkills()
     {
         try
@@ -170,7 +117,7 @@ public class AdvancedSkillContainer : ObservableRecipient, IAdvancedSkillContain
 
             await Task.Factory.StartNew(() =>
             {
-                _CopyDefaultSkills();
+                File.Delete(_userSkillsSetsPath);
                 LoadSkills();
             }, _saveCts.Token);
         }
@@ -180,67 +127,92 @@ public class AdvancedSkillContainer : ObservableRecipient, IAdvancedSkillContain
     public void LoadSkills()
     {
         List<AdvancedSkill> loadedSkills = new();
-        AdvancedSkillsConfigJson? jsonConfig = null;
 
-        IScriptOption? options = Ioc.Default.GetService<IScriptOption>();
-        if (options == null || !options.UseFunctionBasedSkills)
+        bool load = !_useFunctionBasedSkills();
+        if (load)
         {
-            _loadedFilePath = _userSkillsSetsPath;
-
-            if (!File.Exists(_userSkillsSetsPath))
-                _CopyDefaultSkills();
-
-            if (File.Exists(_userSkillsSetsPath))
+            loadedSkills = ReadSkills(_baselinePath, out _);
+            List<AdvancedSkill> userSkills = ReadSkills(_userSkillsSetsPath, out List<SkillKey> removed);
+            foreach (AdvancedSkill changed in userSkills)
             {
-                string fileContent = File.ReadAllText(_userSkillsSetsPath);
-                loadedSkills = LoadFromJson(fileContent, out jsonConfig);
+                int index = loadedSkills.FindIndex(s => KeyOf(s) == KeyOf(changed));
+                if (index >= 0)
+                    loadedSkills[index] = changed;
+                else
+                    loadedSkills.Add(changed);
             }
+            loadedSkills.RemoveAll(s => removed.Contains(KeyOf(s)));
         }
 
         // Swap in a complete snapshot; consumers holding the old list can finish safely.
-        _jsonConfig = jsonConfig;
+        _skillsLoaded = load;
         LoadedSkills = loadedSkills;
     }
 
-    private List<AdvancedSkill> LoadFromJson(string jsonContent, out AdvancedSkillsConfigJson? jsonConfig)
+    // Every tab reads and saves the same file
+    private static string ReadShared(string path) => RetryWhileInUse(() =>
     {
-        List<AdvancedSkill> loadedSkills = new();
-        jsonConfig = null;
+        using FileStream stream = new(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+        using StreamReader reader = new(stream);
+        return reader.ReadToEnd();
+    });
+
+    private static T RetryWhileInUse<T>(Func<T> action)
+    {
+        for (int attempt = 1; ; attempt++)
+        {
+            try
+            {
+                return action();
+            }
+            catch (Exception ex) when (attempt < 20 && ex is not FileNotFoundException && (ex is IOException or UnauthorizedAccessException))
+            {
+                Thread.Sleep(25);
+            }
+        }
+    }
+
+    // One set per class and mode; a mode saved as null is one the user removed from the baseline
+    private List<AdvancedSkill> ReadSkills(string path, out List<SkillKey> removed)
+    {
+        Dictionary<SkillKey, AdvancedSkill> skills = new();
+        removed = new();
 
         try
         {
-            jsonConfig = JsonSerializer.Deserialize<AdvancedSkillsConfigJson>(jsonContent);
-            if (jsonConfig == null)
-                return loadedSkills;
+            if (!File.Exists(path) || JsonSerializer.Deserialize<AdvancedSkillsConfigJson>(ReadShared(path)) is not { } config)
+                return new();
 
-            foreach (KeyValuePair<string, Dictionary<string, SkillModeJson>> classEntry in jsonConfig)
+            foreach ((string className, Dictionary<string, SkillModeJson?> modes) in config)
             {
-                string className = classEntry.Key;
-                foreach (KeyValuePair<string, SkillModeJson> modeEntry in classEntry.Value)
+                foreach ((string modeName, SkillModeJson? skillMode) in modes)
                 {
-                    string classUseMode = modeEntry.Key;
-                    SkillModeJson skillMode = modeEntry.Value;
-                    string skillsStr = ConvertSkillsToString(skillMode.Skills);
+                    ClassUseMode mode = Enum.Parse<ClassUseMode>(modeName, ignoreCase: true);
+                    if (skillMode is null)
+                    {
+                        removed.Add(new SkillKey(className.ToUpperInvariant(), mode));
+                        continue;
+                    }
 
-                    loadedSkills.Add(new AdvancedSkill(
+                    AdvancedSkill skill = new(
                         className,
-                        skillsStr,
+                        ConvertSkillsToString(skillMode.Skills),
                         skillMode.SkillTimeout,
-                        classUseMode,
+                        mode,
                         skillMode.SkillUseMode == "UseIfAvailable" ? SkillUseMode.UseIfAvailable : SkillUseMode.WaitForCooldown,
-                        skillMode.ResetComboOnTargetChange
-                    ));
+                        skillMode.ResetComboOnTargetChange);
+                    skills[KeyOf(skill)] = skill;
                 }
             }
         }
         catch
         {
             // Never publish a partially parsed skill set.
-            loadedSkills.Clear();
-            jsonConfig = null;
+            removed.Clear();
+            return new();
         }
 
-        return loadedSkills;
+        return skills.Values.ToList();
     }
 
     private string ConvertSkillsToString(List<AdvancedSkillJson> skills)
@@ -340,27 +312,7 @@ public class AdvancedSkillContainer : ObservableRecipient, IAdvancedSkillContain
     }
 
     public Dictionary<string, List<string>> GetAvailableClassModes()
-    {
-        if (_jsonConfig == null)
-        {
-            string jsonPath = Path.ChangeExtension(_userSkillsSetsPath, ".json");
-            if (File.Exists(jsonPath))
-            {
-                string fileContent = File.ReadAllText(jsonPath);
-                _jsonConfig = JsonSerializer.Deserialize<AdvancedSkillsConfigJson>(fileContent);
-            }
-        }
-
-        Dictionary<string, List<string>> result = new();
-        if (_jsonConfig != null)
-        {
-            foreach (KeyValuePair<string, Dictionary<string, SkillModeJson>> classEntry in _jsonConfig)
-            {
-                result[classEntry.Key] = new List<string>(classEntry.Value.Keys);
-            }
-        }
-        return result;
-    }
+        => _loadedSkills.GroupBy(s => s.ClassName).ToDictionary(g => g.Key, g => g.Select(s => s.ClassUseMode.ToString()).Distinct().ToList());
 
     public AdvancedSkill? GetClassModeSkills(string className, string mode)
     {
@@ -383,10 +335,7 @@ public class AdvancedSkillContainer : ObservableRecipient, IAdvancedSkillContain
         {
             try
             {
-                string jsonPath = _loadedFilePath ?? Path.ChangeExtension(_userSkillsSetsPath, ".json");
-                if (!jsonPath.EndsWith(".json"))
-                    jsonPath = Path.ChangeExtension(jsonPath, ".json");
-                SaveToJson(jsonPath);
+                SaveChanges();
 
                 if (!_saveCts.Token.IsCancellationRequested)
                 {
@@ -399,34 +348,60 @@ public class AdvancedSkillContainer : ObservableRecipient, IAdvancedSkillContain
         }, _saveCts.Token);
     }
 
-    private void SaveToJson(string filePath)
+    private void SaveChanges()
+    {
+        List<AdvancedSkill> current = _loadedSkills.ToList();
+        Dictionary<SkillKey, AdvancedSkill> baseline = ReadSkills(_baselinePath, out _).ToDictionary(KeyOf);
+        List<(string ClassName, ClassUseMode Mode)> removed = new();
+
+        if (_skillsLoaded)
+        {
+            HashSet<SkillKey> kept = current.Select(KeyOf).ToHashSet();
+            removed.AddRange(baseline.Values.Where(s => !kept.Contains(KeyOf(s))).Select(s => (s.ClassName, s.ClassUseMode)));
+        }
+        else
+        {
+            // With function-based skills on, the list holds only what was added since: keep the saved changes
+            HashSet<SkillKey> added = current.Select(KeyOf).ToHashSet();
+            current.InsertRange(0, ReadSkills(_userSkillsSetsPath, out List<SkillKey> alreadyRemoved).Where(s => !added.Contains(KeyOf(s))));
+            removed.AddRange(baseline.Values.Where(s => alreadyRemoved.Contains(KeyOf(s)) && !added.Contains(KeyOf(s))).Select(s => (s.ClassName, s.ClassUseMode)));
+        }
+
+        WriteChanges(current.Where(s => !baseline.TryGetValue(KeyOf(s), out AdvancedSkill? shipped) || !SameContent(s, shipped)), removed);
+    }
+
+    private void WriteChanges(IEnumerable<AdvancedSkill> changed, IEnumerable<(string ClassName, ClassUseMode Mode)> removed)
     {
         AdvancedSkillsConfigJson config = new();
+        Dictionary<string, SkillModeJson?> Modes(string className)
+            => config.TryGetValue(className, out Dictionary<string, SkillModeJson?>? modes) ? modes : config[className] = new();
 
-        foreach (AdvancedSkill skill in _loadedSkills)
+        foreach (AdvancedSkill skill in changed)
         {
-            if (!config.ContainsKey(skill.ClassName))
-                config[skill.ClassName] = new Dictionary<string, SkillModeJson>();
-
-            SkillModeJson skillMode = new()
+            Modes(skill.ClassName)[skill.ClassUseMode.ToString()] = new SkillModeJson
             {
                 SkillUseMode = skill.SkillUseMode == SkillUseMode.UseIfAvailable ? "UseIfAvailable" : "WaitForCooldown",
                 SkillTimeout = skill.SkillTimeout,
                 ResetComboOnTargetChange = skill.ResetComboOnTargetChange,
                 Skills = AdvancedSkillsParser.ParseSkillString(skill.Skills)
             };
-
-            config[skill.ClassName][skill.ClassUseMode.ToString()] = skillMode;
         }
 
-        JsonSerializerOptions options = new()
-        {
-            WriteIndented = true,
-            PropertyNamingPolicy = JsonNamingPolicy.CamelCase
-        };
+        foreach ((string className, ClassUseMode mode) in removed)
+            Modes(className)[mode.ToString()] = null;
 
-        string json = JsonSerializer.Serialize(config, options);
-        File.WriteAllText(filePath, json);
+        // Written beside the file and moved in, so another tab never reads half of it
+        string json = JsonSerializer.Serialize(config, new JsonSerializerOptions { WriteIndented = true, PropertyNamingPolicy = JsonNamingPolicy.CamelCase });
+        string temporaryFile = $"{_userSkillsSetsPath}.{Guid.NewGuid():N}.tmp";
+        try
+        {
+            File.WriteAllText(temporaryFile, json);
+            RetryWhileInUse(() => { File.Move(temporaryFile, _userSkillsSetsPath, true); return true; });
+        }
+        finally
+        {
+            File.Delete(temporaryFile);
+        }
     }
 
     private bool _disposed = false;

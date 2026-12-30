@@ -34,42 +34,34 @@ public partial class ScriptRepoViewModel : BotControlViewModelBase
         OpenScriptFolderCommand = new RelayCommand(_processService.OpenVSC);
     }
 
-    private bool _isLoadingInitial;
     private readonly SemaphoreSlim _refreshSemaphore = new(1, 1);
+    private volatile bool _isReadingFolder;
+    private volatile bool _refreshAgain;
 
     protected override void OnActivated()
     {
         _getScriptsService.PropertyChanged += GetScriptsService_PropertyChanged;
 
-        if (IsBusy || IsAnyTaskRunning())
-            return;
-
-        if (_scripts.Count == 0 || _getScriptsService.Scripts.Count == 0)
-        {
-            _ = LoadInitialScripts();
-        }
-        else
-        {
-            _ = RefreshScriptsList();
-        }
+        if (!IsBusy)
+            _ = LoadScripts();
     }
 
-    private async Task LoadInitialScripts()
+    // Reads the Scripts folder again, so files added or removed since show up, then rebuilds the list
+    private async Task LoadScripts()
     {
-        if (_isLoadingInitial) return;
-        _isLoadingInitial = true;
+        _isReadingFolder = true;
         IsLoadingScripts = true;
-        IsBusy = true;
         try
         {
-            Progress<string> progress = new(ProgressHandler);
-            await _getScriptsService.GetScriptsAsync(progress, default);
+            await _getScriptsService.RefreshScriptsAsync();
         }
-        catch { }
+        catch (Exception ex)
+        {
+            Ioc.Default.GetService<IDialogService>()?.ShowMessageBox($"The Scripts folder could not be read.\r\n{ex.Message}", "Search Scripts Error");
+        }
         finally
         {
-            IsBusy = false;
-            _isLoadingInitial = false;
+            _isReadingFolder = false;
         }
         await RefreshScriptsList();
     }
@@ -79,12 +71,11 @@ public partial class ScriptRepoViewModel : BotControlViewModelBase
         _getScriptsService.PropertyChanged -= GetScriptsService_PropertyChanged;
     }
 
+    // The remote control can read the folder again too, from a worker thread
     private void GetScriptsService_PropertyChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
     {
-        if (e.PropertyName == nameof(IGetScriptsService.Scripts) && !_isLoadingInitial)
-        {
-            _ = RefreshScriptsList();
-        }
+        if (e.PropertyName == nameof(IGetScriptsService.Scripts) && !_isReadingFolder)
+            global::Avalonia.Threading.Dispatcher.UIThread.Post(() => _ = RefreshScriptsList());
     }
 
     private readonly IGetScriptsService _getScriptsService;
@@ -95,14 +86,13 @@ public partial class ScriptRepoViewModel : BotControlViewModelBase
     private bool _isManagerMode;
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(DownloadedQuantity), nameof(OutdatedQuantity), nameof(ScriptQuantity), nameof(BotScriptQuantity), nameof(PinnedQuantity))]
+    [NotifyPropertyChangedFor(nameof(ScriptQuantity), nameof(PinnedQuantity))]
     private RangedObservableCollection<ScriptInfoViewModel> _scripts = new();
 
     [ObservableProperty]
     private RangedObservableCollection<ScriptInfoViewModel> _filteredScripts = new();
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(DownloadedQuantity), nameof(OutdatedQuantity), nameof(ScriptQuantity), nameof(BotScriptQuantity), nameof(PinnedQuantity))]
     private ScriptInfoViewModel? _selectedItem;
 
     [ObservableProperty]
@@ -111,10 +101,7 @@ public partial class ScriptRepoViewModel : BotControlViewModelBase
     [ObservableProperty]
     private bool _isBusy;
 
-    [ObservableProperty]
-    private string _progressReportMessage = string.Empty;
-
-    // True while the list is fetched or rebuilt, so an empty list shows "Loading" instead of "No scripts found"
+    // True while the folder is read or the list rebuilt, so an empty list shows "Loading" instead of "No scripts found"
     [ObservableProperty]
     private bool _isLoadingScripts;
 
@@ -137,13 +124,10 @@ public partial class ScriptRepoViewModel : BotControlViewModelBase
 
     public List<string> FilterOptions { get; } = new()
     {
-        "All", "Pinned", "Army", "Classes", "Dailies", "Evil", "Farm", "Good", "Legion", "Local", "Nation", "Other", "Rep", "Seasonal", "Story", "Ultras"
+        "All", "Pinned", "Custom", "Army", "Classes", "Dailies", "Evil", "Farm", "Good", "Legion", "Nation", "Other", "Rep", "Seasonal", "Story", "Ultras"
     };
 
-    public int DownloadedQuantity => _scripts.Count(s => s.Downloaded);
-    public int OutdatedQuantity => _scripts.Count(s => s.Outdated);
     public int ScriptQuantity => _scripts.Count;
-    public int BotScriptQuantity => _scripts.Count;
     public int PinnedQuantity => _scripts.Count(s => s.IsPinned);
     public bool ShowStartButton => !IsManagerMode;
     public IRelayCommand OpenScriptFolderCommand { get; }
@@ -272,11 +256,10 @@ public partial class ScriptRepoViewModel : BotControlViewModelBase
 
         if (byDate)
         {
-            // Scripts without a date go last either way; scripts from the same commit fall back to the name
+            // Scripts without a date go last either way; scripts with the same date fall back to the name
             if (a.HasCreationDate != b.HasCreationDate)
                 return a.HasCreationDate ? -1 : 1;
 
-            // ScriptDates.json mixes UTC and offset dates, which load as different kinds
             int dateCmp = a.HasCreationDate
                 ? a.Info.CreationDate!.Value.ToUniversalTime().CompareTo(b.Info.CreationDate!.Value.ToUniversalTime())
                 : 0;
@@ -348,7 +331,7 @@ public partial class ScriptRepoViewModel : BotControlViewModelBase
             ISettingsService? settings = Ioc.Default.GetService<ISettingsService>();
             settings?.Set("UserCustomScriptsFolder", folder);
             _customScripts.SetCustomFolder(folder);
-            FilterBy = "Local";
+            FilterBy = "Custom";
             await RefreshScriptsList();
         }
     }
@@ -381,7 +364,7 @@ public partial class ScriptRepoViewModel : BotControlViewModelBase
                     list.Add(path);
                     settings.Set("UserCustomScriptsList", list);
                     _customScripts.AddCustomFile(path);
-                    FilterBy = "Local";
+                    FilterBy = "Custom";
                     await RefreshScriptsList();
                 }
             }
@@ -394,91 +377,24 @@ public partial class ScriptRepoViewModel : BotControlViewModelBase
     private void OpenScript(ScriptInfoViewModel? script = null)
     {
         ScriptInfoViewModel? target = script ?? SelectedItem;
-        if (target is null || !target.Downloaded)
+        if (target is null)
             return;
 
         _processService.OpenVSC(target.LocalFile);
     }
 
     [RelayCommand]
-    private async Task RefreshScripts(CancellationToken token)
-    {
-        IsBusy = true;
-        try
-        {
-            await Task.Run(async () =>
-            {
-                Progress<string> progress = new(ProgressHandler);
-                await _getScriptsService.RefreshScriptsAsync(progress, token);
-            }, token);
-        }
-        catch (OperationCanceledException)
-        {
-            ProgressReportMessage = "Refresh cancelled.";
-        }
-        catch (Exception ex)
-        {
-            ProgressReportMessage = $"Refresh failed: {ex.Message}";
-        }
-        finally
-        {
-            IsBusy = false;
-        }
-        await RefreshScriptsList();
-    }
-
-    private CancellationTokenSource? _updateDatesCts;
-
-    private bool IsAnyTaskRunning()
-    {
-        return (_updateDatesCts != null && !_updateDatesCts.IsCancellationRequested) ||
-               UpdateDatesCommand.IsRunning ||
-               RefreshScriptsCommand.IsRunning ||
-               DownloadAllCommand.IsRunning ||
-               UpdateAllCommand.IsRunning;
-    }
-
-    [RelayCommand]
-    private async Task UpdateDates(CancellationToken token)
-    {
-        if (IsBusy)
-            return;
-
-        _updateDatesCts?.Cancel();
-        _updateDatesCts?.Dispose();
-        _updateDatesCts = CancellationTokenSource.CreateLinkedTokenSource(token);
-        var linkedToken = _updateDatesCts.Token;
-
-        IsBusy = true;
-        try
-        {
-            Progress<string> progress = new(s => ProgressReportMessage = s);
-            await Task.Run(async () =>
-            {
-                await _getScriptsService.UpdateScriptDatesAsync(progress, linkedToken);
-            }, linkedToken);
-        }
-        catch (OperationCanceledException)
-        {
-            ProgressReportMessage = "Update dates cancelled.";
-        }
-        catch (Exception ex)
-        {
-            ProgressReportMessage = $"Error: {ex.Message}";
-        }
-        finally
-        {
-            _updateDatesCts?.Dispose();
-            _updateDatesCts = null;
-            IsBusy = false;
-        }
-        await RefreshScriptsList();
-    }
+    private Task RefreshScripts() => LoadScripts();
 
     private async Task RefreshScriptsList()
     {
         if (!await _refreshSemaphore.WaitAsync(0))
+        {
+            // The rebuild in progress may have started from the old list or category
+            _refreshAgain = true;
             return;
+        }
+        _refreshAgain = false;
 
         IsLoadingScripts = true;
         try
@@ -499,40 +415,19 @@ public partial class ScriptRepoViewModel : BotControlViewModelBase
                     StringComparer.OrdinalIgnoreCase
                 );
 
-                // 1. Single-pass fast dictionary of existing local files
-                Dictionary<string, long> existingLocalFiles = new(StringComparer.OrdinalIgnoreCase);
-                try
-                {
-                    if (Directory.Exists(ClientFileSources.SkuaScriptsDIR))
-                    {
-                        foreach (string filePath in Directory.EnumerateFiles(ClientFileSources.SkuaScriptsDIR, "*.cs", SearchOption.AllDirectories))
-                        {
-                            try
-                            {
-                                existingLocalFiles[Path.GetFullPath(filePath)] = new FileInfo(filePath).Length;
-                            }
-                            catch
-                            {
-                                existingLocalFiles[Path.GetFullPath(filePath)] = 0;
-                            }
-                        }
-                    }
-                }
-                catch { }
-
                 List<ScriptInfoViewModel> viewModels = new();
                 string filter = FilterBy;
                 bool isAllFilter = string.Equals(filter, "All", StringComparison.OrdinalIgnoreCase);
                 bool isPinnedFilter = string.Equals(filter, "Pinned", StringComparison.OrdinalIgnoreCase);
-                bool isLocalFilter = string.Equals(filter, "Local", StringComparison.OrdinalIgnoreCase);
+                bool isCustomFilter = string.Equals(filter, "Custom", StringComparison.OrdinalIgnoreCase);
 
-                // 1. Repository scripts (only if NOT filtering exclusively by "Local")
-                if (!isLocalFilter && _getScriptsService?.Scripts != null)
+                // 1. The Scripts folder (not when only custom scripts are asked for)
+                if (!isCustomFilter)
                 {
-                    foreach (ScriptInfo script in _getScriptsService.Scripts)
+                    foreach (ScriptInfo script in _getScriptsService.Scripts.ToList())
                     {
-                        string repoKey = script.FilePath.Replace('\\', '/').Trim();
-                        bool isPinned = pinnedSet.Contains(repoKey) || pinnedSet.Contains(script.LocalFile.Replace('\\', '/').Trim());
+                        string scriptKey = script.FilePath.Replace('\\', '/').Trim();
+                        bool isPinned = pinnedSet.Contains(scriptKey) || pinnedSet.Contains(script.LocalFile.Replace('\\', '/').Trim());
 
                         if (isPinnedFilter)
                         {
@@ -553,29 +448,12 @@ public partial class ScriptRepoViewModel : BotControlViewModelBase
                             if (!matches) continue;
                         }
 
-                        if (string.IsNullOrWhiteSpace(script.Name) || script.Name.Equals("null", StringComparison.OrdinalIgnoreCase))
-                            script.Name = !string.IsNullOrWhiteSpace(script.FileName) && !script.FileName.Equals("null", StringComparison.OrdinalIgnoreCase)
-                                ? Path.GetFileNameWithoutExtension(script.FileName)
-                                : Path.GetFileNameWithoutExtension(script.FilePath);
-
-                        if (string.IsNullOrWhiteSpace(script.Description) || script.Description.Equals("null", StringComparison.OrdinalIgnoreCase))
-                            script.Description = "No description provided.";
-
-                        if (script.Tags == null || script.Tags.Length == 0 || (script.Tags.Length == 1 && script.Tags[0] == "null"))
-                            script.Tags = new[] { "no-tags" };
-
-                        string localPath = Path.GetFullPath(script.LocalFile);
-                        bool downloaded = existingLocalFiles.TryGetValue(localPath, out long size) || (existingLocalFiles.Count == 0 && File.Exists(localPath));
-                        int localSize = downloaded ? (int)(size > 0 ? size : (File.Exists(localPath) ? new FileInfo(localPath).Length : 0)) : 0;
-                        script.CachedDownloaded = downloaded;
-                        script.CachedLocalSize = localSize;
-
-                        viewModels.Add(new ScriptInfoViewModel(script, null, false, downloaded, localSize, isPinned));
+                        viewModels.Add(new ScriptInfoViewModel(script, isPinned: isPinned));
                     }
                 }
 
-                // 2. Custom Folders and Custom Scripts (shown when FilterBy is "All", "Local", or "Pinned")
-                if (isAllFilter || isLocalFilter || isPinnedFilter)
+                // 2. Custom Folders and Custom Scripts (shown when FilterBy is "All", "Custom", or "Pinned")
+                if (isAllFilter || isCustomFilter || isPinnedFilter)
                 {
                     try
                     {
@@ -593,10 +471,15 @@ public partial class ScriptRepoViewModel : BotControlViewModelBase
                                 localFolder = roots[0];
                         }
 
+                        // A custom folder or file can also be in the Scripts folder
+                        HashSet<string> seenPaths = new(viewModels.Select(v => v.LocalFile), StringComparer.OrdinalIgnoreCase);
+
                         if (!string.IsNullOrEmpty(localFolder) && Directory.Exists(localFolder))
                         {
                             foreach (string filePath in Directory.EnumerateFiles(localFolder, "*.cs", SearchOption.AllDirectories))
                             {
+                                if (!seenPaths.Add(Path.GetFullPath(filePath))) continue;
+
                                 string customKey = Path.GetFullPath(filePath).Replace('\\', '/').Trim();
                                 bool isPinned = pinnedSet.Contains(customKey);
                                 if (isPinnedFilter && !isPinned) continue;
@@ -610,12 +493,9 @@ public partial class ScriptRepoViewModel : BotControlViewModelBase
                                     Description = "Local Custom Script",
                                     Tags = new[] { "Local" },
                                     CreationDate = file.CreationTime,
-                                    Size = (int)file.Length,
-                                    Sha256 = null,
-                                    CachedDownloaded = true,
-                                    CachedLocalSize = (int)file.Length
+                                    Size = (int)file.Length
                                 };
-                                viewModels.Add(new ScriptInfoViewModel(info, file.FullName, isCustom: true, isDownloaded: true, localSize: (int)file.Length, isPinned: isPinned));
+                                viewModels.Add(new ScriptInfoViewModel(info, file.FullName, isCustom: true, isPinned: isPinned));
                             }
                         }
 
@@ -629,11 +509,10 @@ public partial class ScriptRepoViewModel : BotControlViewModelBase
 
                         if (scriptList != null && scriptList.Count > 0)
                         {
-                            HashSet<string> seenPaths = new(viewModels.Select(v => v.LocalFile), StringComparer.OrdinalIgnoreCase);
                             foreach (string? filePath in scriptList)
                             {
                                 if (string.IsNullOrEmpty(filePath) || !File.Exists(filePath)) continue;
-                                if (seenPaths.Contains(filePath)) continue;
+                                if (!seenPaths.Add(Path.GetFullPath(filePath))) continue;
 
                                 string singleKey = filePath.Replace('\\', '/').Trim();
                                 bool isPinned = pinnedSet.Contains(singleKey);
@@ -648,13 +527,9 @@ public partial class ScriptRepoViewModel : BotControlViewModelBase
                                     Description = "Local Single Script",
                                     Tags = new[] { "Local", "Single" },
                                     CreationDate = file.CreationTime,
-                                    Size = (int)file.Length,
-                                    Sha256 = null,
-                                    CachedDownloaded = true,
-                                    CachedLocalSize = (int)file.Length
+                                    Size = (int)file.Length
                                 };
-                                seenPaths.Add(filePath);
-                                viewModels.Add(new ScriptInfoViewModel(info, filePath, isCustom: true, isDownloaded: true, localSize: (int)file.Length, isPinned: isPinned));
+                                viewModels.Add(new ScriptInfoViewModel(info, filePath, isCustom: true, isPinned: isPinned));
                             }
                         }
                     }
@@ -675,57 +550,47 @@ public partial class ScriptRepoViewModel : BotControlViewModelBase
 
             ApplySearchFilter();
             OnPropertyChanged(nameof(Scripts));
-            OnPropertyChanged(nameof(DownloadedQuantity));
-            OnPropertyChanged(nameof(OutdatedQuantity));
             OnPropertyChanged(nameof(ScriptQuantity));
-            OnPropertyChanged(nameof(BotScriptQuantity));
             OnPropertyChanged(nameof(PinnedQuantity));
-            if (_updateDatesCts == null || _updateDatesCts.IsCancellationRequested)
-                IsBusy = false;
         }
         finally
         {
-            // A refresh during the initial fetch (filter change after Cancel) must not end the loading state
-            IsLoadingScripts = _isLoadingInitial;
+            IsLoadingScripts = false;
             _refreshSemaphore.Release();
         }
-    }
 
-    public void ProgressHandler(string message)
-    {
-        ProgressReportMessage = message;
+        if (_refreshAgain)
+            await RefreshScriptsList();
     }
 
     [RelayCommand]
     private async Task Delete(ScriptInfoViewModel? script = null)
     {
         ScriptInfoViewModel? target = script ?? SelectedItem;
-        if (target is null)
+        IDialogService? dialogService = Ioc.Default.GetService<IDialogService>();
+        if (target is null || dialogService is null)
             return;
 
         IsBusy = true;
-
-        if (target.Info.Tags.Contains("Local"))
+        try
         {
-            IDialogService? dialogService = Ioc.Default.GetService<IDialogService>();
-
-            if (target.Info.Tags.Contains("Single"))
-            {
-                DialogResult? result = dialogService?.ShowMessageBox(
+            bool isSingle = target.Info.Tags.Contains("Single") && target.IsCustom;
+            string? answer = isSingle
+                ? dialogService.ShowMessageBox(
                     $"Do you want to permanently delete {target.FileName} from your computer, or just remove it from the Custom Scripts list?",
-                    "Remove Custom Script", "Cancel", "Remove from List", "Delete File");
+                    "Remove Custom Script", "Cancel", "Remove from List", "Delete File")?.Text
+                : dialogService.ShowMessageBox(
+                    $"This script is in {(target.IsCustom ? "your Custom Scripts folder" : "the Scripts folder")}.\r\nDo you want to permanently delete {target.FileName} from your computer?",
+                    "Delete Script", "No", "Yes")?.Text;
 
-                if (result == null || result.Text == "Cancel" || string.IsNullOrEmpty(result.Text))
-                {
-                    IsBusy = false;
-                    return;
-                }
+            if (answer is not ("Yes" or "Delete File" or "Remove from List"))
+                return;
 
-                if (result.Text == "Delete File")
-                {
-                    await _getScriptsService.DeleteScriptAsync(target.Info);
-                }
+            if (answer != "Remove from List")
+                await _getScriptsService.DeleteScriptAsync(target.Info);
 
+            if (isSingle)
+            {
                 ISettingsService? settings = Ioc.Default.GetService<ISettingsService>();
                 StringCollection? list = settings?.Get<StringCollection>("UserCustomScriptsList");
                 if (list != null && list.Contains(target.Info.FilePath))
@@ -734,202 +599,17 @@ public partial class ScriptRepoViewModel : BotControlViewModelBase
                     settings?.Set("UserCustomScriptsList", list);
                 }
             }
-            else
-            {
-                DialogResult? result = dialogService?.ShowMessageBox(
-                    $"This script is inside your Custom Scripts Folder.\r\nDo you want to permanently delete {target.FileName} from your computer?",
-                    "Delete Local Script", "No", "Yes");
 
-                if (result != null && result.Text == "Yes")
-                {
-                    await _getScriptsService.DeleteScriptAsync(target.Info);
-                }
-                else
-                {
-                    IsBusy = false;
-                    return;
-                }
-            }
-
-            target.Downloaded = false;
-            await RefreshScriptsList();
-            IsBusy = false;
-            return;
+            await LoadScripts();
         }
-
-        IDialogService? repoDialog = Ioc.Default.GetService<IDialogService>();
-        if (repoDialog != null)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            DialogResult? result = repoDialog.ShowMessageBox(
-                $"Are you sure you want to delete {target.FileName} from your downloaded scripts?",
-                "Delete Script", "No", "Yes");
-
-            if (result == null || result.Text != "Yes")
-            {
-                IsBusy = false;
-                return;
-            }
-        }
-
-        ProgressReportMessage = $"Deleting {target.FileName}.";
-        await _getScriptsService.DeleteScriptAsync(target.Info);
-        ProgressReportMessage = $"Deleted {target.FileName}.";
-        target.Downloaded = false;
-        target.LocalSize = 0;
-        target.Info.CachedDownloaded = false;
-        target.Info.CachedLocalSize = 0;
-        OnPropertyChanged(nameof(DownloadedQuantity));
-        OnPropertyChanged(nameof(OutdatedQuantity));
-        OnPropertyChanged(nameof(ScriptQuantity));
-        OnPropertyChanged(nameof(BotScriptQuantity));
-        IsBusy = false;
-    }
-
-    [RelayCommand]
-    private async Task Download(ScriptInfoViewModel? script = null, CancellationToken token = default)
-    {
-        ScriptInfoViewModel? target = script ?? SelectedItem;
-        if (target is null)
-            return;
-
-        IsBusy = true;
-        try
-        {
-            ProgressReportMessage = $"Downloading {target.FileName}...";
-            await _getScriptsService.DownloadScriptAsync(target.Info, token);
-            ProgressReportMessage = $"Downloaded {target.FileName}.";
-            int localSize = File.Exists(target.LocalFile) ? (int)new FileInfo(target.LocalFile).Length : target.Info.Size;
-            await target.RefreshDownloadStateAsync(true, localSize);
-        }
-        catch (OperationCanceledException)
-        {
-            ProgressReportMessage = "Download cancelled.";
-        }
-        catch (Exception ex)
-        {
-            ProgressReportMessage = $"Failed to download {target.FileName}: {ex.Message}";
+            dialogService.ShowMessageBox($"{target.FileName} could not be deleted.\r\n{ex.Message}", "Delete Script");
         }
         finally
         {
             IsBusy = false;
         }
-        OnPropertyChanged(nameof(DownloadedQuantity));
-        OnPropertyChanged(nameof(OutdatedQuantity));
-        OnPropertyChanged(nameof(ScriptQuantity));
-        OnPropertyChanged(nameof(BotScriptQuantity));
-    }
-
-    [RelayCommand]
-    private async Task UpdateAll(CancellationToken token)
-    {
-        IsBusy = true;
-        try
-        {
-            IProgress<string> progress = new Progress<string>(ProgressHandler);
-            progress.Report("Checking for script updates...");
-            await _getScriptsService.RefreshScriptsAsync(progress, token);
-
-            progress.Report("Downloading updated scripts...");
-            int count = await _getScriptsService.DownloadAllWhereAsync(s => s.Outdated, progress, token);
-            ProgressReportMessage = count > 0 ? $"Updated {count} scripts." : "All scripts are up to date.";
-        }
-        catch (OperationCanceledException)
-        {
-            ProgressReportMessage = "Update cancelled.";
-        }
-        catch (Exception ex)
-        {
-            ProgressReportMessage = $"Update failed: {ex.Message}";
-        }
-        finally
-        {
-            IsBusy = false;
-        }
-        await RefreshScriptsList();
-    }
-
-    [RelayCommand]
-    private async Task DownloadAll(CancellationToken token)
-    {
-        IsBusy = true;
-        try
-        {
-            IProgress<string> progress = new Progress<string>(ProgressHandler);
-            progress.Report("Syncing script catalog...");
-            await _getScriptsService.RefreshScriptsAsync(progress, token);
-
-            progress.Report("Downloading scripts...");
-            int count = await _getScriptsService.DownloadAllWhereAsync(s => !s.Downloaded || s.Outdated, progress, token);
-            ProgressReportMessage = count > 0 ? $"Downloaded {count} scripts." : "All scripts are already downloaded.";
-        }
-        catch (OperationCanceledException)
-        {
-            ProgressReportMessage = "Download cancelled.";
-        }
-        catch (Exception ex)
-        {
-            ProgressReportMessage = $"Download failed: {ex.Message}";
-        }
-        finally
-        {
-            IsBusy = false;
-        }
-        await RefreshScriptsList();
-    }
-
-    [RelayCommand]
-    public void CancelTask()
-    {
-        bool wasRunning = false;
-
-        if (_updateDatesCts != null)
-        {
-            _updateDatesCts.Cancel();
-            wasRunning = true;
-        }
-
-        if (UpdateDatesCommand.IsRunning)
-        {
-            UpdateDatesCommand.Cancel();
-            wasRunning = true;
-        }
-
-        if (RefreshScriptsCommand.IsRunning)
-        {
-            RefreshScriptsCommand.Cancel();
-            wasRunning = true;
-        }
-
-        if (DownloadAllCommand.IsRunning)
-        {
-            DownloadAllCommand.Cancel();
-            wasRunning = true;
-        }
-
-        if (UpdateAllCommand.IsRunning)
-        {
-            UpdateAllCommand.Cancel();
-            wasRunning = true;
-        }
-
-        if (DownloadCommand.IsRunning)
-        {
-            DownloadCommand.Cancel();
-            wasRunning = true;
-        }
-
-        if (DeleteCommand.IsRunning)
-        {
-            DeleteCommand.Cancel();
-            wasRunning = true;
-        }
-
-        if (wasRunning)
-            ProgressReportMessage = "Task cancelled.";
-        else
-            ProgressReportMessage = string.Empty;
-
-        IsBusy = false;
     }
 
     // Matches in rank order. OrderBy is stable, so within a rank the list keeps its order: pinned first, then the

@@ -19,11 +19,10 @@ public partial class ManagerMainViewModel : ObservableRecipient
         _selectedTab = Tabs[0];
         _dialogService = dialogService;
         _settingsService = settingsService;
-        _title = "GrindStone Manager Beta";
     }
 
     [ObservableProperty]
-    private string _title = "GrindStone Manager Beta";
+    private string _title = $"GrindStone Manager {ClientFileSources.AssemblyVersion}";
 
     [RelayCommand]
     private void ShowManager()
@@ -35,18 +34,6 @@ public partial class ManagerMainViewModel : ObservableRecipient
     private void CheckUpdate()
     {
         StrongReferenceMessenger.Default.Send<CheckClientUpdateMessage>();
-    }
-
-    [RelayCommand]
-    private void UpdateScripts()
-    {
-        StrongReferenceMessenger.Default.Send<UpdateScriptsMessage>(new(false));
-    }
-
-    [RelayCommand]
-    private void ResetScripts()
-    {
-        StrongReferenceMessenger.Default.Send<UpdateScriptsMessage>(new(true));
     }
 
     private readonly IDialogService _dialogService;

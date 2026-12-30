@@ -19,35 +19,15 @@ concurrency:
   group: build-${{ github.ref }}
   cancel-in-progress: true
 
-# The game players come from the player jobs; a missing one is an error instead of an hour of building it again.
-env:
-  SkuaPlayerPrebuilt: 'true'
-
 jobs:
   player:
-    name: Game player (x64)
+    name: Game player
     uses: ./.github/workflows/player.yml
-    with:
-      arch: x64
-
-  player-arm64:
-    name: Game player (ARM64)
-    uses: ./.github/workflows/player.yml
-    with:
-      arch: arm64
 
   build:
-    needs: [player, player-arm64]
-    # Also when one player failed: that only stops the build it belongs to.
-    if: ${{ !cancelled() }}
-    name: Build solution (.NET 10 / Windows ${{ matrix.arch }})
-    runs-on: ${{ matrix.runner }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { arch: x64, runner: windows-latest }
-          - { arch: arm64, runner: windows-11-arm }
+    needs: player
+    name: Build solution (.NET 10 / Windows)
+    runs-on: windows-latest
     timeout-minutes: 45
 
     steps:
@@ -66,7 +46,6 @@ jobs:
         with:
           distribution: temurin
           java-version: '8'
-          architecture: x64 # there is no Java 8 for Windows on Arm; it emulates this one
 
       - name: Install Apache Flex SDK
         shell: pwsh
@@ -94,8 +73,6 @@ jobs:
         run: |
           ./BuildTools/package-build.ps1
           $appPath = Join-Path $PWD "Build/GrindStone.exe"
-          $arch = ./BuildTools/Get-ExeArchitecture.ps1 -Path $appPath
-          if ($arch -ne '${{ matrix.arch }}') { throw "GrindStone.exe was built for $arch, not ${{ matrix.arch }}." }
           $managerPath = Join-Path $PWD "Build/GrindStone.Manager.exe"
           $swfPath = Join-Path $PWD "Build/skua.swf"
           $sourceSwfPath = Join-Path $PWD "Skua.AS3/skua/bin/skua.swf"
@@ -133,23 +110,16 @@ jobs:
       - name: Upload Windows test build
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: GrindStone-Avalonia12-Windows-${{ matrix.arch }}-${{ github.sha }}
+          name: GrindStone-Avalonia12-Windows-x64-${{ github.sha }}
           path: Build/**
           if-no-files-found: error
           compression-level: 0
           retention-days: 7
 
   build-linux:
-    needs: [player, player-arm64]
-    if: ${{ !cancelled() }}
-    name: Build Linux client (.NET 10 / Ubuntu ${{ matrix.arch }})
-    runs-on: ${{ matrix.runner }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { arch: x64, runner: ubuntu-latest }
-          - { arch: arm64, runner: ubuntu-24.04-arm }
+    needs: player
+    name: Build Linux client (.NET 10 / Ubuntu)
+    runs-on: ubuntu-latest
     timeout-minutes: 30
 
     steps:
@@ -168,11 +138,11 @@ jobs:
         with:
           dotnet-version: 10.0.x
 
-      - name: Build and package for linux-${{ matrix.arch }}
+      - name: Build and package for linux-x64
         run: bash package-linux.sh
 
       - name: Upload Linux package
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: GrindStone-linux-${{ matrix.arch }}
-          path: Build/GrindStone-*-linux-${{ matrix.arch }}.tar.gz
+          name: GrindStone-linux-x64
+          path: Build/GrindStone-*-linux-x64.tar.gz

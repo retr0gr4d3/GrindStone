@@ -641,8 +641,8 @@ public class MainActivity extends AppCompatActivity {
 
         if (btnUpdateScripts != null) {
             btnUpdateScripts.setOnClickListener(v -> {
-                Toast.makeText(this, "Updating scripts from repository...", Toast.LENGTH_SHORT).show();
-                sendPost("/api/scripts/update", "{}", "Updating scripts from repository...");
+                Toast.makeText(this, "Refreshing the script list...", Toast.LENGTH_SHORT).show();
+                sendPost("/api/scripts/update", "{}", "Refreshing the script list...");
                 new Handler(Looper.getMainLooper()).postDelayed(this::fetchScripts, 2000);
             });
         }

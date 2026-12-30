@@ -412,7 +412,7 @@
                             Command="{Binding OpenGetScriptsCommand}"
                             DockPanel.Dock="Right"
                             Classes="skua-button"
-                            ToolTip.Tip="Browse and download scripts"
+                            ToolTip.Tip="Browse your scripts"
                             Padding="8,0"
                             Margin="4,0,0,0">
                         <materialIcons:MaterialIcon Kind="Magnify" Width="16" Height="16" />

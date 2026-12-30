@@ -70,7 +70,7 @@
                         <TextBlock Classes="section" Text="OVERVIEW" Margin="0" />
                         <TextBlock Classes="body"
                                    Foreground="{DynamicResource SkuaTextBrush}"
-                                   Text="A fork of GrindStone for Windows and Linux users, powered by Ruffle." />
+                                   Text="The desktop client for SwordShine, made for its players by a SwordShine developer." />
                         <Border Background="{DynamicResource SkuaAccentTintBrush}"
                                 CornerRadius="6"
                                 Padding="10,8">
@@ -78,8 +78,8 @@
                                 <Grid ColumnDefinitions="Auto,*">
                                     <materialIcons:MaterialIcon Classes="feature" Kind="Speedometer" />
                                     <StackPanel Grid.Column="1" Spacing="2">
-                                        <TextBlock Classes="title" Text="Ruffle (retr0gr4d3/skua-mugetsu)" />
-                                        <TextBlock Classes="body" Text="A fork of Mugetsu, optimized and patched to run with Skua." />
+                                        <TextBlock Classes="title" Text="Game player: Mugetsu, based on Ruffle" />
+                                        <TextBlock Classes="body" Text="Licensed under the GPL-3.0. Its source is in the GrindStone repository." />
                                     </StackPanel>
                                 </Grid>
                             </StackPanel>
@@ -87,17 +87,15 @@
                     </StackPanel>
                 </Border>
 
-                <!-- Disclaimer -->
+                <!-- Terms -->
                 <Border Classes="card"
-                        Background="{DynamicResource SkuaWarningTintBrush}"
-                        BorderBrush="{DynamicResource SkuaWarningTintBorderBrush}">
+                        Background="{DynamicResource SkuaAccentTintBrush}">
                     <Grid ColumnDefinitions="Auto,*">
-                        <materialIcons:MaterialIcon Classes="feature" Kind="AlertOutline"
-                                                    Foreground="{DynamicResource SkuaWarningBrush}" />
+                        <materialIcons:MaterialIcon Classes="feature" Kind="CheckCircleOutline" />
                         <StackPanel Grid.Column="1" Spacing="2">
-                            <TextBlock Classes="title" Text="Educational &amp; Personal Use Only" />
+                            <TextBlock Classes="title" Text="Allowed on SwordShine" />
                             <TextBlock Classes="body"
-                                       Text="Use of this software may violate the Terms of Service of the associated game. By using this tool, you acknowledge that you do so entirely at your own risk." />
+                                       Text="Using GrindStone on SwordShine does not break SwordShine's terms of service. This applies to SwordShine only. The software is provided as is, without warranty." />
                         </StackPanel>
                     </Grid>
                 </Border>

@@ -167,7 +167,7 @@ public sealed class TestClient
         services.AddCompiler();
         services.AddSingleton(Dialogs);
         services.AddSingleton<ILogService, LogService>();
-        services.AddSingleton(Stub.Of<ISettingsService>());
+        services.AddSingleton(Stub.Of<ISettingsService>(s => s.Set("GetClient", _ => new ClientSettings())));
         services.AddSingleton(Stub.Of<IScriptPlayer>(s => s
             .Set("LoggedIn", _ => LoggedInAs is not null)
             .Set("Username", _ => LoggedInAs ?? string.Empty)));

@@ -26,7 +26,6 @@ internal class SkuaManager
             new((string)"Task Scheduler", s.GetRequiredService<SchedulerViewModel>()),
             new((string)"Launcher", s.GetRequiredService<LauncherViewModel>()),
             new((string)"Updater", s.GetRequiredService<AppUpdaterViewModel>()),
-            new((string)"Scripts", s.GetRequiredService<ScriptUpdaterViewModel>()),
             new((string)"Options", s.GetRequiredService<ManagerOptionsViewModel>()),
             new((string)"Themes", s.GetRequiredService<ApplicationThemesViewModel>()),
             new((string)"About", s.GetRequiredService<AboutViewModel>()),

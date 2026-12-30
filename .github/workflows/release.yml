@@ -1,6 +1,5 @@
 # Everything in a release is built from this repository: the game player from Mugetsu/ (player.yml, cached until its
-# source changes), then the Windows and Linux packages around it. The x64 Windows job publishes the release; the others
-# add their files to it, so a failing ARM64 build leaves a release without ARM64 instead of no release.
+# source changes), then the Windows and Linux packages around it.
 name: Release GrindStone
 
 on:
@@ -11,29 +10,17 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Release version (e.g. 2.0.0). Leave blank to read from Directory.Build.props'
+        description: 'Release version (e.g. 1.0.0). Leave blank to read from Directory.Build.props'
         required: false
         default: ''
 
 permissions:
   contents: write
 
-# The game players come from the player jobs; a missing one is an error instead of an hour of building it again.
-env:
-  SkuaPlayerPrebuilt: 'true'
-
 jobs:
   player:
-    name: Game player (x64)
+    name: Game player
     uses: ./.github/workflows/player.yml
-    with:
-      arch: x64
-
-  player-arm64:
-    name: Game player (ARM64)
-    uses: ./.github/workflows/player.yml
-    with:
-      arch: arm64
 
   build-and-release:
     needs: player
@@ -47,6 +34,46 @@ jobs:
       - name: Checkout Source Code
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
+      - name: Get the game player
+        uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
+        with:
+          pattern: player-windows*
+          path: player
+          merge-multiple: true
+
+      - name: Check the game player
+        shell: pwsh
+        run: |
+          # Both players must be there, or the release would lack one (or spend the build making it again).
+          $version = [regex]::Match((Get-Content Mugetsu/source/patches/skua.patch -Raw), '[0-9.]+-grindstone\.[0-9]+').Value
+          foreach ($suffix in '', '-x86-64-v2') {
+              $exe = "player/$version-windows$suffix/Mugetsu/Mugetsu.exe"
+              if (-not (Test-Path $exe)) { throw "The game player is missing: $exe" }
+              $built = (Get-Item $exe).VersionInfo.ProductVersion
+              if ($built -ne $version) { throw "$exe is version '$built', expected '$version'." }
+              Write-Host "$exe $built"
+          }
+
+      - name: Set up Java 8 for Apache Flex
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: temurin
+          java-version: '8'
+
+      - name: Install Apache Flex SDK
+        shell: pwsh
+        run: ./Skua.AS3/Setup-Flex.ps1
+
+      - name: Setup .NET 10 SDK
+        uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Install Velopack CLI
+        shell: pwsh
+        run: |
+          dotnet tool install -g vpk --version 1.2.0
+
       - name: Determine Version
         id: get_version
         shell: pwsh
@@ -59,7 +86,7 @@ jobs:
               [xml]$props = Get-Content Directory.Build.props
               $ver = $props.Project.PropertyGroup.Version
           }
-          if (-not $ver) { $ver = "2.0.0" }
+          if (-not $ver) { $ver = "1.0.0" }
           # Beta tags (b7) keep their name; the Velopack version comes from Directory.Build.props.
           $tag = if ($env:GITHUB_REF_TYPE -eq 'tag') { $env:GITHUB_REF_NAME } else { "v$ver" }
           Write-Host "Determined Release Version: $ver (tag $tag)"
@@ -68,11 +95,48 @@ jobs:
         env:
           INPUT_VERSION: ${{ github.event.inputs.version }}
 
-      - name: Build & Package for Windows
-        uses: ./.github/actions/package-windows
-        with:
-          arch: x64
-          version: ${{ steps.get_version.outputs.version }}
+      - name: Build Project & Assemble Output
+        shell: pwsh
+        run: |
+          dotnet restore Skua.sln
+          if ($LASTEXITCODE -ne 0) {
+              throw "Solution restore failed with exit code $LASTEXITCODE."
+          }
+
+          dotnet build Skua.sln --configuration Release --no-restore --verbosity minimal
+          if ($LASTEXITCODE -ne 0) {
+              throw "Solution build failed with exit code $LASTEXITCODE."
+          }
+
+          ./BuildTools/package-build.ps1
+
+      - name: Verify bundled FFDec Java runtime
+        shell: pwsh
+        run: |
+          $javaPath = Join-Path $PWD "Build/FFDec/Runtime/bin/java.exe"
+          if (-not (Test-Path $javaPath)) {
+            throw "The portable FFDec Java runtime was not staged: $javaPath"
+          }
+          $javaStdOut = Join-Path $env:RUNNER_TEMP "ffdec-java-version.stdout.txt"
+          $javaStdErr = Join-Path $env:RUNNER_TEMP "ffdec-java-version.stderr.txt"
+          $javaProcess = Start-Process -FilePath $javaPath -ArgumentList "-version" -Wait -PassThru -NoNewWindow -RedirectStandardOutput $javaStdOut -RedirectStandardError $javaStdErr
+          $javaVersion = ((Get-Content $javaStdOut -Raw -ErrorAction SilentlyContinue) + (Get-Content $javaStdErr -Raw -ErrorAction SilentlyContinue)).Trim()
+          if ($javaProcess.ExitCode -ne 0 -or $javaVersion -notmatch 'version "21(?:\.|")') {
+            throw "The portable FFDec Java runtime failed its startup check (exit code $($javaProcess.ExitCode)): $javaVersion"
+          }
+          Write-Host $javaVersion
+
+      - name: Package Release with Velopack
+        shell: pwsh
+        run: |
+          $ver = "${{ steps.get_version.outputs.version }}"
+          if (Test-Path "Build\Releases") {
+              Remove-Item "Build\Releases" -Recurse -Force
+          }
+          vpk pack -u GrindStone -v $ver -p "Build" -e GrindStone.Manager.exe --packTitle "GrindStone Manager" --icon "Skua.Shared.Avalonia\Assets\SkuaIcon.ico" -o "Build\Releases" -r win-x64
+          if ($LASTEXITCODE -ne 0) {
+              throw "Velopack packaging failed with exit code $LASTEXITCODE"
+          }
 
       - name: Publish Release Assets
         shell: pwsh
@@ -137,43 +201,10 @@ jobs:
           }
           Write-Host "Release $tag published successfully!"
 
-  windows-arm64:
-    name: Build & Upload Windows Package (arm64)
-    needs: [player-arm64, build-and-release]
-    if: ${{ !cancelled() && needs.build-and-release.result == 'success' }}
-    runs-on: windows-11-arm
-
-    steps:
-      - name: Checkout Source Code
-        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-
-      - name: Build & Package for Windows
-        uses: ./.github/actions/package-windows
-        with:
-          arch: arm64
-          version: ${{ needs.build-and-release.outputs.version }}
-
-      - name: Upload to the release
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          $files = @(Get-ChildItem -Path "Build\Releases" -File | ForEach-Object FullName)
-          if (-not $files) { throw "No release artifacts were found in Build\Releases." }
-          gh release upload "${{ needs.build-and-release.outputs.tag }}" $files --clobber
-          if ($LASTEXITCODE -ne 0) { throw "Failed to upload the ARM64 release assets." }
-
   linux:
-    name: Build & Upload Linux Package (${{ matrix.arch }})
-    needs: [player, player-arm64, build-and-release]
-    if: ${{ !cancelled() && needs.build-and-release.result == 'success' }}
-    runs-on: ${{ matrix.runner }}
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { arch: x64, runner: ubuntu-latest }
-          - { arch: arm64, runner: ubuntu-24.04-arm }
+    name: Build & Upload Linux Package
+    needs: [player, build-and-release]
+    runs-on: ubuntu-latest
 
     steps:
       - name: Checkout Source Code
@@ -186,6 +217,16 @@ jobs:
           path: player
           merge-multiple: true
 
+      - name: Check the game player
+        run: |
+          # Both players must be there, or the release would lack one (or spend the build making it again).
+          version=$(sed -nE 's/^\+ProductVersion = "([0-9.]+-grindstone\.[0-9]+)".*/\1/p' Mugetsu/source/patches/skua.patch)
+          for suffix in "" -x86-64-v2; do
+            exe="player/$version-linux$suffix/Mugetsu/Mugetsu"
+            if [ ! -s "$exe" ]; then echo "The game player is missing: $exe"; exit 1; fi
+            echo "$exe"
+          done
+
       - name: Setup .NET 10 SDK
         uses: actions/setup-dotnet@67a3573c9a986a3f9c594539f4ab511d57bb3ce9 # v4
         with:
@@ -193,15 +234,13 @@ jobs:
 
       - name: Install Velopack CLI
         run: |
-          # mksquashfs makes the AppImage
-          command -v mksquashfs >/dev/null || { sudo apt-get update; sudo apt-get install -y squashfs-tools; }
           dotnet tool install -g vpk --version 1.2.0
           echo "$HOME/.dotnet/tools" >> "$GITHUB_PATH"
 
-      - name: Build and package for linux-${{ matrix.arch }}
+      - name: Build and package for linux-x64
         run: bash package-linux.sh "${{ needs.build-and-release.outputs.version }}"
 
       - name: Upload to the release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: gh release upload "${{ needs.build-and-release.outputs.tag }}" Build/GrindStone-*-linux-${{ matrix.arch }}.tar.gz Build/Releases-linux/* --clobber
+        run: gh release upload "${{ needs.build-and-release.outputs.tag }}" Build/GrindStone-*-linux-x64.tar.gz Build/Releases-linux/* --clobber

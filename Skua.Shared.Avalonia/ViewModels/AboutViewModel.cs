@@ -37,7 +37,7 @@ public class AboutViewModel : BotControlViewModelBase
         {
             if (url.StartsWith("./"))
             {
-                _processService.OpenLink($"https://github.com/auqw/Skua/blob/master/{url.Substring(2)}");
+                _processService.OpenLink($"https://github.com/retr0gr4d3/GrindStone/blob/main/{url.Substring(2)}");
             }
             else
             {
@@ -53,19 +53,19 @@ public class AboutViewModel : BotControlViewModelBase
     private async Task GetAboutContent()
     {
         MarkdownDoc = @"# GrindStone
-> **Note:** This project is **Vibe Coded**—built entirely through AI-assisted development, and pure momentum.
-
-A feature-rich, high-performance derivative of auqw/skua, engineered for advanced automation, stability, and streamlined multi-client management.
+The desktop client for SwordShine (swordshine.online), made for its players by a SwordShine developer.
 
 ### Key Features
-* **Discord Integration:** Native support for automated alerts, rare drops, and live-pings.
-* **Headless Mode:** Hidden 1x1 pixel viewport for drastically reduced CPU/GPU usage per instance.
-* **Autonomous Scheduling:** Built-in queue to schedule scripts at specific dates and times.
-* **Unified UI:** Embedded WPF interface with tabbed, multi-client management.
-* **Engine Optimizations:** SWF Memory Caching, background connection stability, and automatic memory trimming for long sessions.
+* **Several accounts at once:** Tabs, a grid view and controls for every account together.
+* **Automation:** Script and army queues, a Task Scheduler, automatic relogin and a watchdog for stuck scripts.
+* **Omniscope:** Shows live game data and writes scripts from it.
+* **Discord messages:** For script starts, stops, crashes, relogs and chosen drops.
+* **Headless mode:** Less processor and graphics work per account.
 
-### Disclaimer
-**Educational & Personal Use Only.** This project is provided ""as-is"" under the MIT License. Use of this software may violate the Terms of Service of the associated game. By using this tool, you acknowledge that you do so entirely at your own risk.";
+### Terms
+Using GrindStone on SwordShine is allowed and does not break SwordShine's terms of service. This applies to SwordShine only. The software is provided as is, under the MIT License, without warranty.
+
+Source code and full credits: github.com/retr0gr4d3/GrindStone";
         await Task.CompletedTask;
     }
 }

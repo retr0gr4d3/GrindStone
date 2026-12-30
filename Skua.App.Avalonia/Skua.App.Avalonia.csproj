@@ -10,7 +10,7 @@
         <OutputType>WinExe</OutputType>
         <TargetFramework Condition="'$(GrindStoneWindows)' == 'true'">net10.0-windows</TargetFramework>
         <TargetFramework Condition="'$(GrindStoneWindows)' != 'true'">net10.0</TargetFramework>
-        <RuntimeIdentifiers>win-x64;win-x86;win-arm64;linux-x64;linux-arm64</RuntimeIdentifiers>
+        <RuntimeIdentifiers>win-x64;win-x86;linux-x64</RuntimeIdentifiers>
         <Nullable>enable</Nullable>
         <LangVersion>latest</LangVersion>
         <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
@@ -57,6 +57,10 @@
         <Content Include="AdvancedSkills.json">
           <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
         </Content>
+        <!-- What Omniscope's script generators need; see BundledScripts -->
+        <Content Include="..\Scripts\**\*.cs" LinkBase="Scripts">
+          <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+        </Content>
     </ItemGroup>
 
     <ItemGroup>
@@ -82,7 +86,7 @@
 
     <!--
       The game player: the Skua build of Mugetsu (GPL-3.0), built from the Mugetsu folder of this repository.
-      It is built once per version into player\<version>-<os>[-arm64]\ at the repository root (needs Rust and Java 17+, see
+      It is built once per version into player\<version>-<os>\ at the repository root (needs Rust and Java 17+, see
       BuildTools\README.md) and copied to the output's player\ folder. After changing something in Mugetsu\source,
       raise the version in its patches\skua.patch, or delete that player\ folder, to have it built again.
       To use another build of the player instead, pass -p:SkuaPlayerLocal=<folder with Mugetsu.exe or Mugetsu>.
@@ -93,24 +97,13 @@
         <SkuaPlayerOs Condition="'$(GrindStoneWindows)' != 'true'">linux</SkuaPlayerOs>
         <SkuaPlayerExe Condition="'$(GrindStoneWindows)' == 'true'">Mugetsu.exe</SkuaPlayerExe>
         <SkuaPlayerExe Condition="'$(GrindStoneWindows)' != 'true'">Mugetsu</SkuaPlayerExe>
-        <SkuaPlayerX64Cache>$(MSBuildThisFileDirectory)..\player\$(SkuaPlayerVersion)-$(SkuaPlayerOs)</SkuaPlayerX64Cache>
-
-        <!-- x64 or arm64, like the client itself. On Windows on Arm an x64 player that is already there is used rather than
-             building an ARM64 one: it is a program of its own, so Windows can emulate it under an ARM64 client.
-             SkuaPlayerPrebuilt=true (GitHub Actions, where player.yml made them) turns a missing player into an error. -->
-        <_SkuaClientArm64 Condition="$(RuntimeIdentifier.EndsWith('-arm64'))">true</_SkuaClientArm64>
-        <_SkuaClientArm64 Condition="'$(RuntimeIdentifier)' == '' And '$([System.Runtime.InteropServices.RuntimeInformation]::ProcessArchitecture)' == 'Arm64'">true</_SkuaClientArm64>
-        <_SkuaPlayerEmulated Condition="'$(GrindStoneWindows)' == 'true' And '$(SkuaPlayerPrebuilt)' != 'true' And !Exists('$(SkuaPlayerX64Cache)-arm64\Mugetsu\$(SkuaPlayerExe)') And Exists('$(SkuaPlayerX64Cache)\Mugetsu\$(SkuaPlayerExe)')">true</_SkuaPlayerEmulated>
-        <SkuaPlayerArch Condition="'$(SkuaPlayerArch)' == '' And '$(_SkuaClientArm64)' == 'true' And '$(_SkuaPlayerEmulated)' != 'true'">arm64</SkuaPlayerArch>
-        <SkuaPlayerArch Condition="'$(SkuaPlayerArch)' == ''">x64</SkuaPlayerArch>
-        <SkuaPlayerCache>$(SkuaPlayerX64Cache)</SkuaPlayerCache>
-        <SkuaPlayerCache Condition="'$(SkuaPlayerArch)' == 'arm64'">$(SkuaPlayerX64Cache)-arm64</SkuaPlayerCache>
+        <SkuaPlayerCache>$(MSBuildThisFileDirectory)..\player\$(SkuaPlayerVersion)-$(SkuaPlayerOs)</SkuaPlayerCache>
         <SkuaPlayerDir Condition="'$(SkuaPlayerLocal)' != ''">$(SkuaPlayerLocal)</SkuaPlayerDir>
         <SkuaPlayerDir Condition="'$(SkuaPlayerLocal)' == ''">$(SkuaPlayerCache)\Mugetsu</SkuaPlayerDir>
-        <SkuaPlayerBuild Condition="'$(GrindStoneWindows)' == 'true'">powershell -NoProfile -ExecutionPolicy Bypass -File &quot;$(MSBuildThisFileDirectory)..\BuildTools\Build-Player.ps1&quot; -Arch $(SkuaPlayerArch)</SkuaPlayerBuild>
-        <SkuaPlayerBuild Condition="'$(GrindStoneWindows)' != 'true'">bash &quot;$(MSBuildThisFileDirectory)../BuildTools/build-player.sh&quot; --arch $(SkuaPlayerArch)</SkuaPlayerBuild>
+        <SkuaPlayerBuild Condition="'$(GrindStoneWindows)' == 'true'">powershell -NoProfile -ExecutionPolicy Bypass -File &quot;$(MSBuildThisFileDirectory)..\BuildTools\Build-Player.ps1&quot;</SkuaPlayerBuild>
+        <SkuaPlayerBuild Condition="'$(GrindStoneWindows)' != 'true'">bash &quot;$(MSBuildThisFileDirectory)../BuildTools/build-player.sh&quot;</SkuaPlayerBuild>
 
-        <!-- The x86-64-v2 build for x64 CPUs without AVX2, copied to player-x86-64-v2\; GrindStone picks it at startup when
+        <!-- The x86-64-v2 build for CPUs without AVX2, copied to player-x86-64-v2\; GrindStone picks it at startup when
              the CPU lacks AVX2. It doubles the build time, so it is only built with SkuaPlayerAvx=true (set for releases);
              otherwise it is included when it's already there. -->
         <SkuaPlayerAvxDir>$(SkuaPlayerCache)-x86-64-v2\Mugetsu</SkuaPlayerAvxDir>
@@ -119,14 +112,12 @@
     </PropertyGroup>
 
     <Target Name="BuildSkuaPlayer" Condition="'$(SkuaPlayerLocal)' == '' And '$(DesignTimeBuild)' != 'true' And !Exists('$(SkuaPlayerDir)\$(SkuaPlayerExe)')">
-        <Error Condition="'$(SkuaPlayerPrebuilt)' == 'true'" Text="The prebuilt game player is missing: $(SkuaPlayerDir)\$(SkuaPlayerExe)" />
-        <Message Importance="high" Text="Building the game player $(SkuaPlayerVersion) ($(SkuaPlayerArch)) from source; this takes a while, but only once per player version." />
+        <Message Importance="high" Text="Building the game player $(SkuaPlayerVersion) from source; this takes a while, but only once per player version." />
         <Exec Command="$(SkuaPlayerBuild)" IgnoreStandardErrorWarningFormat="true" />
         <Error Condition="!Exists('$(SkuaPlayerDir)\$(SkuaPlayerExe)')" Text="The game player was built but is not in $(SkuaPlayerDir)." />
     </Target>
 
-    <Target Name="BuildSkuaPlayerAvx" Condition="'$(SkuaPlayerLocal)' == '' And '$(SkuaPlayerArch)' == 'x64' And '$(DesignTimeBuild)' != 'true' And !Exists('$(SkuaPlayerAvxDir)\$(SkuaPlayerExe)')">
-        <Error Condition="'$(SkuaPlayerPrebuilt)' == 'true'" Text="The prebuilt game player for CPUs without AVX2 is missing: $(SkuaPlayerAvxDir)\$(SkuaPlayerExe)" />
+    <Target Name="BuildSkuaPlayerAvx" Condition="'$(SkuaPlayerLocal)' == '' And '$(DesignTimeBuild)' != 'true' And !Exists('$(SkuaPlayerAvxDir)\$(SkuaPlayerExe)')">
         <Message Condition="'$(SkuaPlayerAvx)' != 'true'" Importance="high" Text="No game player for CPUs without AVX2 (set SkuaPlayerAvx=true to build it)." />
         <Exec Condition="'$(SkuaPlayerAvx)' == 'true'" Command="$(SkuaPlayerBuild) $(SkuaPlayerAvxOption)" IgnoreStandardErrorWarningFormat="true" />
     </Target>

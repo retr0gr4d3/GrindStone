@@ -226,7 +226,7 @@ public class HotKeys
             "RejectAllDrops" => "Instantly rejects all items in the drop UI.",
             "LoadScript" => "Opens the file browser to load a new script.",
             "OpenBank" => "Opens your bank interface.",
-            "SearchScripts" => "Opens the Script Repo to search for scripts.",
+            "SearchScripts" => "Opens Search Scripts.",
             "JumpToHome" => "Jumps your character to their home.",
             
             // Army Control
@@ -240,7 +240,7 @@ public class HotKeys
             "ArmyToggleInfiniteRange" => "Army Control: Toggles Infinite Range on all active army clients.",
             "ArmyToggleUseFunctionBasedSkills" => "Army Control: Toggles Use Function-Based Skills on all active army clients.",
             "ArmyToggleStreamerMode" => "Army Control: Toggles Streamer Mode on all active army clients.",
-            "ArmyLoadScriptAll" => "Army Control: Opens the Script Repo to select and load a script to all active army clients.",
+            "ArmyLoadScriptAll" => "Army Control: Opens Search Scripts to select and load a script to all active army clients.",
             
             // Fallback
             _ => $"Executes the {GetFormattedTitle(binding)} action."

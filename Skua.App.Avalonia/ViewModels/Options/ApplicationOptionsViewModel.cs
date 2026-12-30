@@ -55,11 +55,6 @@ public partial class ApplicationOptionsViewModel : BotControlViewModelBase
         "GraphicsApi", "MugetsuPerformanceMode", "MugetsuFrameInterpolation", "MugetsuFramePacing",
         "MugetsuFpsLimit", "MugetsuMemoryLimitMb", "MugetsuFreeMemoryNow", "MugetsuShowFps"
     };
-    private static readonly string[] UpdateKeys =
-    {
-        "CheckBotScriptsUpdates", "AutoUpdateBotScripts", "CheckAdvanceSkillSetsUpdates", "AutoUpdateAdvanceSkillSetsUpdates",
-        "CheckJunkItemsUpdates", "AutoUpdateJunkItems"
-    };
 
     private string _searchText = string.Empty;
     private OptionGroupViewModel _selectedSection;
@@ -114,14 +109,12 @@ public partial class ApplicationOptionsViewModel : BotControlViewModelBase
 
         List<DisplayOptionItemViewModelBase> general = InSection(GeneralKeys);
         List<DisplayOptionItemViewModelBase> mugetsu = InSection(MugetsuKeys);
-        List<DisplayOptionItemViewModelBase> updates = InSection(UpdateKeys);
-        List<DisplayOptionItemViewModelBase> webhooks = ApplicationOptions.Except(general).Except(mugetsu).Except(updates).ToList();
+        List<DisplayOptionItemViewModelBase> webhooks = ApplicationOptions.Except(general).Except(mugetsu).ToList();
 
         OptionGroups = new List<OptionGroupViewModel>
         {
             new() { Title = "General & Performance", ShortTitle = "General", Icon = "ApplicationCogOutline", Items = general },
             new() { Title = "Mugetsu Player", ShortTitle = "Mugetsu", Icon = "GamepadVariantOutline", Items = mugetsu },
-            new() { Title = "Auto Updates & Sync", ShortTitle = "Updates", Icon = "CloudSyncOutline", Items = updates },
             new() { Title = "Webhooks & Alerts", ShortTitle = "Webhooks", Icon = "Webhook", Items = webhooks }
         };
     }

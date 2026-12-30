@@ -31,7 +31,7 @@ if "%VERSION%"=="" (
     )
 )
 
-if "%VERSION%"=="" set "VERSION=2.0.0"
+if "%VERSION%"=="" set "VERSION=1.0.0"
 echo [2/4] Packaging version: %VERSION%
 echo.
 
@@ -85,7 +85,7 @@ echo.
 echo Next steps:
 echo   1. Push your code to GitHub: git push origin latestreleasereadyimo:main
 echo   2. Go to https://github.com/retr0gr4d3/GrindStone/releases/new
-echo   3. Create the tag (e.g. b7) and upload EVERY file from Build\Releases\
+echo   3. Create the tag (e.g. v1.0.0) and upload EVERY file from Build\Releases\
 echo      The updater needs releases.%CHANNEL%.json and the -full.nupkg, not just the zip.
 echo      Bump Version in Directory.Build.props for each release or no update is offered.
 echo ==========================================================

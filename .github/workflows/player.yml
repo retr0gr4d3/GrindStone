@@ -1,25 +1,11 @@
 # Builds the game player from the Mugetsu folder, for the workflows that package GrindStone. The result is cached until
 # something in Mugetsu/source or the player build scripts changes, so most runs only restore it.
-# Uploads, to be unpacked into player/:
-#   x64:   player-<os> and player-<os>-x86-64-v2 (for CPUs without AVX2)
-#   arm64: player-<os>-arm64
-# The two are separate calls so that a failing ARM64 build doesn't hold back the x64 one.
+# Uploads player-<os> and player-<os>-x86-64-v2 (for CPUs without AVX2), to be unpacked into player/.
 name: Build game player
 
 on:
   workflow_call:
-    inputs:
-      arch:
-        description: 'x64 or arm64'
-        type: string
-        required: true
   workflow_dispatch:
-    inputs:
-      arch:
-        description: 'Processor to build for'
-        type: choice
-        options: [x64, arm64]
-        default: x64
 
 permissions:
   contents: read
@@ -33,16 +19,11 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include: >-
-          ${{ fromJSON(inputs.arch == 'arm64' && '[
-            { "name": "windows-arm64", "runner": "windows-11-arm", "rust": "aarch64-pc-windows-msvc", "option": "" },
-            { "name": "linux-arm64", "runner": "ubuntu-22.04-arm", "rust": "aarch64-unknown-linux-gnu", "option": "" }
-          ]' || '[
-            { "name": "windows", "runner": "windows-latest", "rust": "x86_64-pc-windows-msvc", "option": "" },
-            { "name": "windows-x86-64-v2", "runner": "windows-latest", "rust": "x86_64-pc-windows-msvc", "option": "-NoAvx2" },
-            { "name": "linux", "runner": "ubuntu-22.04", "rust": "x86_64-unknown-linux-gnu", "option": "" },
-            { "name": "linux-x86-64-v2", "runner": "ubuntu-22.04", "rust": "x86_64-unknown-linux-gnu", "option": "--no-avx2" }
-          ]') }}
+        include:
+          - { name: windows, runner: windows-latest, option: '' }
+          - { name: windows-x86-64-v2, runner: windows-latest, option: '-NoAvx2' }
+          - { name: linux, runner: ubuntu-22.04, option: '' }
+          - { name: linux-x86-64-v2, runner: ubuntu-22.04, option: '--no-avx2' }
 
     steps:
       - name: Checkout repository
@@ -59,9 +40,9 @@ jobs:
         if: steps.cache.outputs.cache-hit != 'true'
         shell: bash
         run: |
-          toolchain=$(tr -d '[:space:]' < Mugetsu/source/RUST_VERSION)-${{ matrix.rust }}
-          rustup toolchain install "$toolchain" --profile minimal --no-self-update
-          rustup default "$toolchain"
+          version=$(tr -d '[:space:]' < Mugetsu/source/RUST_VERSION)
+          rustup toolchain install "$version" --profile minimal --no-self-update
+          rustup default "$version"
 
       - name: Install Java
         if: steps.cache.outputs.cache-hit != 'true'
@@ -79,11 +60,11 @@ jobs:
       - name: Build for Windows
         if: steps.cache.outputs.cache-hit != 'true' && runner.os == 'Windows'
         shell: pwsh
-        run: ./BuildTools/Build-Player.ps1 -Arch ${{ inputs.arch }} ${{ matrix.option }}
+        run: ./BuildTools/Build-Player.ps1 ${{ matrix.option }}
 
       - name: Build for Linux
         if: steps.cache.outputs.cache-hit != 'true' && runner.os == 'Linux'
-        run: bash BuildTools/build-player.sh --arch ${{ inputs.arch }} ${{ matrix.option }}
+        run: bash BuildTools/build-player.sh ${{ matrix.option }}
 
       - name: Upload the player
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4

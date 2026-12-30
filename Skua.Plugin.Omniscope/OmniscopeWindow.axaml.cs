@@ -950,8 +950,7 @@ public partial class OmniscopeWindow : Window
             "MergeTemplateHelperV3.cs",
             ("regenerateExisting", false),
             ("location", mapName),
-            ("shopID", shopId),
-            ("ignoreCaseStorage", false));
+            ("shopID", shopId));
     }
 
     private async void GenerateCurrentMapQuests_Click(object? sender, RoutedEventArgs e)
@@ -1000,7 +999,7 @@ public partial class OmniscopeWindow : Window
         string scriptPath = Path.Combine(ClientFileSources.SkuaScriptsDIR, "Tools", "ForDevelopers", fileName);
         if (!File.Exists(scriptPath))
         {
-            DataStatusText.Text = $"Generator Script Not Found  /  {scriptPath}  /  Update Your Scripts Repository";
+            DataStatusText.Text = $"Generator Script Not Found  /  {scriptPath}  /  Restart GrindStone To Restore It";
             return;
         }
 
@@ -1017,7 +1016,7 @@ public partial class OmniscopeWindow : Window
                 string source = File.ReadAllText(scriptPath);
                 object? scriptInstance = manager.Compile(source);
                 if (scriptInstance is null)
-                    throw new InvalidOperationException($"Skua could not compile {fileName}. Check the script compiler output.");
+                    throw new InvalidOperationException($"GrindStone could not compile {fileName}. Check the script compiler output.");
 
                 manager.LoadScriptConfig(scriptInstance);
                 IScriptOptionContainer? config = manager.Config;

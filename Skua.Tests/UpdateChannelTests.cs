@@ -7,7 +7,7 @@ namespace Skua.Tests;
 public class UpdateChannelTests
 {
     [Theory]
-    [InlineData(true, Architecture.X64, false, "win")] // Clients installed before the ARM64 builds are on these two
+    [InlineData(true, Architecture.X64, false, "win")] // The released clients are on these two
     [InlineData(true, Architecture.X64, true, "nightly")]
     [InlineData(true, Architecture.X86, false, "win")]
     [InlineData(true, Architecture.Arm64, false, "win-arm64")]

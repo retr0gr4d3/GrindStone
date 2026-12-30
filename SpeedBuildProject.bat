@@ -4,7 +4,7 @@ setlocal EnableExtensions
 rem ==========================================================
 rem LOCAL FAST BUILD
 rem - Does not pull, switch branches, or modify Git state.
-rem - Builds the five application/plugin projects in parallel.
+rem - Builds the six application/plugin projects in parallel.
 rem - Uses the ignored Build folder for its temporary solution filter.
 rem ==========================================================
 
@@ -140,7 +140,8 @@ set "BUILD_FILTER=Build\LocalBuild-%RANDOM%-%RANDOM%.slnf"
 >> "%BUILD_FILTER%" echo       "Skua.Manager.Avalonia/Skua.Manager.Avalonia.csproj",
 >> "%BUILD_FILTER%" echo       "Skua.Plugin.DailyTracker/Skua.Plugin.DailyTracker.csproj",
 >> "%BUILD_FILTER%" echo       "Skua.Plugin.ButlerV5/Skua.Plugin.ButlerV5.csproj",
->> "%BUILD_FILTER%" echo       "Skua.Plugin.Cosmetics/Skua.Plugin.Cosmetics.csproj"
+>> "%BUILD_FILTER%" echo       "Skua.Plugin.Cosmetics/Skua.Plugin.Cosmetics.csproj",
+>> "%BUILD_FILTER%" echo       "Skua.Plugin.Omniscope/Skua.Plugin.Omniscope.csproj"
 >> "%BUILD_FILTER%" echo     ]
 >> "%BUILD_FILTER%" echo   }
 >> "%BUILD_FILTER%" echo }
@@ -172,7 +173,7 @@ echo ==========================================================
 echo                 COMPILING GRINDSTONE PROJECTS
 echo ==========================================================
 echo.
-echo Building five projects with %BUILD_WORKERS% MSBuild workers.
+echo Building six projects with %BUILD_WORKERS% MSBuild workers.
 echo Project references and shared dependencies are handled by MSBuild.
 echo Incremental compilation and shared compiler are enabled.
 echo.

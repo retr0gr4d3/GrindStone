@@ -71,6 +71,7 @@ public class SkillModeJson
     public List<AdvancedSkillJson> Skills { get; set; } = new();
 }
 
-public class AdvancedSkillsConfigJson : Dictionary<string, Dictionary<string, SkillModeJson>>
+/// <summary>Skill sets by class and mode. In the user's file, null is a baseline set the user removed.</summary>
+public class AdvancedSkillsConfigJson : Dictionary<string, Dictionary<string, SkillModeJson?>>
 {
 }

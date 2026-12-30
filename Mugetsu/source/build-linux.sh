@@ -33,8 +33,7 @@ Environment:
                            wgpu-hal-30.0.2, gc-arena-0.7.0,
                            lyon_path-1.0.7, lyon_algorithms-1.0.5
                            and gpu-allocator-0.28.0
-  MUGETSU_TARGET_CPU       CPU level to build for (default: x86-64-v3, needs AVX2;
-                           on ARM64: generic)
+  MUGETSU_TARGET_CPU       CPU level to build for (default: x86-64-v3, needs AVX2)
   MUGETSU_TARGET_FEATURES  extra CPU features, e.g. +avx,+fma,+f16c
 USAGE
 }
@@ -108,12 +107,10 @@ if ((prepare_only)); then
     exit 0
 fi
 
-# 4. Build. x86-64-v3 (AVX2) like the released builds unless MUGETSU_TARGET_CPU says otherwise (on ARM64: any ARM64 CPU);
+# 4. Build. x86-64-v3 (AVX2) like the released builds unless MUGETSU_TARGET_CPU says otherwise;
 # paths in the program are shortened.
 # When several prefixes match, the last one given wins: most specific last.
-default_cpu=x86-64-v3
-if rustc -vV | grep -q "^host: aarch64-"; then default_cpu=generic; fi
-flags=("-Ctarget-cpu=${MUGETSU_TARGET_CPU:-$default_cpu}"
+flags=("-Ctarget-cpu=${MUGETSU_TARGET_CPU:-x86-64-v3}"
     "--remap-path-prefix=$HOME=home" "--remap-path-prefix=$ruffle=ruffle")
 if [[ -n "${MUGETSU_TARGET_FEATURES:-}" ]]; then
     flags+=("-Ctarget-feature=$MUGETSU_TARGET_FEATURES")

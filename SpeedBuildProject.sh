@@ -6,17 +6,13 @@ set -Eeuo pipefail
 # - Builds the Linux client and plugins only.
 # - Manager is excluded (Windows-only).
 # - Does not pull, switch branches, or modify Git state.
-# - Uses the existing Linux publish layout under Build/linux-x64 (linux-arm64 on ARM64).
+# - Uses the existing Linux publish layout under Build/linux-x64.
 # - Builds individual projects to support RuntimeIdentifier.
 # ==========================================================
 
 ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
 BUILD_DIR="$ROOT_DIR/Build"
-case "$(uname -m)" in
-    aarch64) RID="linux-arm64" ;;
-    *) RID="linux-x64" ;;
-esac
-OUTPUT_DIR="$BUILD_DIR/$RID"
+OUTPUT_DIR="$BUILD_DIR/linux-x64"
 
 AS3_TEMP_SWF=""
 BUILD_PROGRESS=0
@@ -123,7 +119,7 @@ finish() {
 
     if (( status == 0 )); then
         printf 'Status: SUCCESS\n'
-        printf 'Output: Build/%s/\n' "$RID"
+        printf 'Output: Build/linux-x64/\n'
     else
         printf 'Status: FAILED\n'
     fi
@@ -171,7 +167,7 @@ printf '==========================================================\n'
 printf ' CPU:       %s\n' "$CPU_MODEL"
 printf ' Workers:   %s MSBuild workers\n' "$BUILD_WORKERS"
 printf ' Memory:    %s\n' "$MEMORY_GB"
-printf ' Mode:      Release / %s / Parallel / Incremental\n' "$RID"
+printf ' Mode:      Release / linux-x64 / Parallel / Incremental\n'
 printf ' Git:       No pull or checkout\n'
 printf ' Target:    Linux client + plugins (no Manager)\n'
 printf '==========================================================\n\n'
@@ -299,7 +295,7 @@ for project in "${PROJECTS[@]}"; do
     printf 'Restoring %s...\n' "$project_name"
 
     dotnet restore "$project" \
-        -r "$RID" \
+        -r linux-x64 \
         --verbosity quiet \
         --nologo \
         || fail "NuGet restore failed for $project_name."
@@ -338,7 +334,7 @@ for project in "${PROJECTS[@]}"; do
 
     dotnet build "$project" \
         -c Release \
-        -r "$RID" \
+        -r linux-x64 \
         --no-restore \
         --verbosity minimal \
         --nologo \
@@ -364,7 +360,7 @@ mkdir -p "$OUTPUT_DIR"
 
 dotnet publish "$ROOT_DIR/Skua.App.Avalonia/Skua.App.Avalonia.csproj" \
     -c Release \
-    -r "$RID" \
+    -r linux-x64 \
     --self-contained true \
     --no-restore \
     --no-build \
@@ -398,7 +394,7 @@ done
 # ----------------------------------------------------------
 
 [[ -s "$OUTPUT_DIR/GrindStone" ]] \
-    || fail "Publish completed without producing Build/$RID/GrindStone."
+    || fail "Publish completed without producing Build/linux-x64/GrindStone."
 
 [[ -s "$OUTPUT_DIR/player/Mugetsu" ]] \
     || fail "The Linux Mugetsu game player is missing from the published output."

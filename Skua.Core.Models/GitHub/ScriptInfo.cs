@@ -1,10 +1,10 @@
 using Newtonsoft.Json;
 using System;
 using System.IO;
-using System.Security.Cryptography;
 
 namespace Skua.Core.Models.GitHub;
 
+/// <summary>A script on this computer.</summary>
 public class ScriptInfo
 {
     private string _name = string.Empty;
@@ -25,6 +25,7 @@ public class ScriptInfo
     [JsonProperty("tags")]
     public string[] Tags { get; set; } = Array.Empty<string>();
 
+    /// <summary>The path from the Scripts folder, or the whole path of a script outside it.</summary>
     [JsonProperty("path")]
     public string FilePath { get; set; } = string.Empty;
 
@@ -33,9 +34,6 @@ public class ScriptInfo
 
     [JsonProperty("creationDate")]
     public DateTime? CreationDate { get; set; }
-
-    [JsonProperty("sha256")]
-    public string? Sha256 { get; set; }
 
     private string _fileName = string.Empty;
     [JsonProperty("fileName")]
@@ -47,74 +45,7 @@ public class ScriptInfo
         set => _fileName = value;
     }
 
-    private string _downloadUrl = string.Empty;
-    [JsonProperty("downloadUrl")]
-    public string DownloadUrl
-    {
-        get => !string.IsNullOrWhiteSpace(_downloadUrl)
-            ? _downloadUrl
-            : $"https://raw.githubusercontent.com/auqw/Scripts/refs/heads/Skua/{FilePath.Replace('\\', '/')}";
-        set => _downloadUrl = value;
-    }
-
-    public string RelativePath => FilePath == FileName ? "Scripts/" : $"Scripts/{FilePath.Replace(FileName, "")}";
-
     public string LocalFile => Path.GetFullPath(Path.Combine(ClientFileSources.SkuaScriptsDIR, FilePath.Replace('/', Path.DirectorySeparatorChar)));
 
-    public string ManagerLocalFile => Path.GetFullPath(Path.Combine(ClientFileSources.SkuaScriptsDIR, FilePath.Replace('/', Path.DirectorySeparatorChar)));
-
-    [JsonIgnore]
-    public bool? CachedDownloaded { get; set; }
-
-    [JsonIgnore]
-    public int? CachedLocalSize { get; set; }
-
-    public bool Downloaded => CachedDownloaded ?? File.Exists(LocalFile);
-
-    public int LocalSize => CachedLocalSize ?? (Downloaded ? (int)new FileInfo(LocalFile).Length : 0);
-
-    private string? _cachedSha256;
-    private long _cachedSha256Size = -1;
-    private DateTime _cachedSha256Time = DateTime.MinValue;
-
-    public string? LocalSha256
-    {
-        get
-        {
-            if (!Downloaded) return null;
-            try
-            {
-                var fileInfo = new FileInfo(LocalFile);
-                if (!fileInfo.Exists) return null;
-                if (_cachedSha256 != null && _cachedSha256Size == fileInfo.Length && _cachedSha256Time == fileInfo.LastWriteTimeUtc)
-                    return _cachedSha256;
-
-                using SHA256 sha256 = System.Security.Cryptography.SHA256.Create();
-                using FileStream stream = File.OpenRead(LocalFile);
-                byte[] hash = sha256.ComputeHash(stream);
-                _cachedSha256 = BitConverter.ToString(hash).Replace("-", "").ToLowerInvariant();
-                _cachedSha256Size = fileInfo.Length;
-                _cachedSha256Time = fileInfo.LastWriteTimeUtc;
-                return _cachedSha256;
-            }
-            catch { return null; }
-        }
-    }
-
-    public bool Outdated
-    {
-        get
-        {
-            if (!Downloaded) return false;
-            if (LocalSize != Size) return true;
-            if (!string.IsNullOrEmpty(Sha256) && LocalSha256 != null)
-                return !string.Equals(LocalSha256, Sha256, StringComparison.OrdinalIgnoreCase);
-            return false;
-        }
-    }
-
-    public override string ToString()
-    {
-        return FileName;
-    }
+    public override string ToString() => FileName;
 }

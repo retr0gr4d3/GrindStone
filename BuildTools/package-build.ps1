@@ -98,8 +98,9 @@ if (-not (Test-Path (Join-Path $FFDecDir "ffdec.jar"))) {
 
 $BundledJavaRuntime = Join-Path $RootDir "Build\FFDec\Runtime"
 $BundledJavaExecutable = Join-Path $BundledJavaRuntime "bin\java.exe"
-if ((Test-Path -LiteralPath $BundledJavaExecutable -PathType Leaf) -and (& $GetArchitecture -Path $BundledJavaExecutable) -ne $Architecture) {
-    Write-Host "Replacing the bundled Java runtime, which is for another processor."
+# Always x64: FFDec hangs on the ARM64 Java, and ARM PCs run the x64 one.
+if ((Test-Path -LiteralPath $BundledJavaExecutable -PathType Leaf) -and (& $GetArchitecture -Path $BundledJavaExecutable) -ne "x64") {
+    Write-Host "Replacing the bundled Java runtime, which is not the x64 one."
     Remove-Item -LiteralPath $BundledJavaRuntime -Recurse -Force
 }
 if (-not (Test-Path -LiteralPath $BundledJavaExecutable -PathType Leaf)) {
@@ -108,7 +109,7 @@ if (-not (Test-Path -LiteralPath $BundledJavaExecutable -PathType Leaf)) {
         throw "The FFDec runtime setup script is missing: $RuntimeBuilder"
     }
 
-    & $RuntimeBuilder -DestinationDirectory $BundledJavaRuntime -Architecture $Architecture
+    & $RuntimeBuilder -DestinationDirectory $BundledJavaRuntime -Architecture x64
     if (-not (Test-Path -LiteralPath $BundledJavaExecutable -PathType Leaf)) {
         throw "The portable Java runtime was not staged successfully: $BundledJavaExecutable"
     }
@@ -132,7 +133,7 @@ foreach ($Target in $Targets) {
     # 1. Copy Root Files from AppBin
     $RootAppFiles = @(
         "GrindStone.exe", "GrindStone.dll", "GrindStone.runtimeconfig.json", "GrindStone.deps.json",
-        "QuestData.json", "AdvancedSkills.json", "ScriptDates.json"
+        "QuestData.json", "AdvancedSkills.json"
     )
     foreach ($file in $RootAppFiles) {
         $src = Join-Path $AppBin $file
@@ -142,10 +143,15 @@ foreach ($Target in $Targets) {
             } catch {
                 Write-Warning "File in use, skipped copying $file to $Target"
             }
-        } elseif ($file -eq "ScriptDates.json" -and (Test-Path (Join-Path $CoreDir "ScriptDates.json"))) {
-            Copy-Item (Join-Path $CoreDir "ScriptDates.json") (Join-Path $Target $file) -Force
         }
     }
+
+    # 1b. Copy the scripts that Omniscope's generators need, without files left over from an earlier build.
+    $TargetScriptsDir = Join-Path $Target "Scripts"
+    if (Test-Path -LiteralPath $TargetScriptsDir) {
+        Remove-Item -LiteralPath $TargetScriptsDir -Recurse -Force
+    }
+    Copy-Item -LiteralPath (Join-Path $AppBin "Scripts") -Destination $TargetScriptsDir -Recurse -Force
 
     # 2. Copy Root Files from ManagerBin
     $RootManagerFiles = @("GrindStone.Manager.exe", "GrindStone.Manager.dll", "GrindStone.Manager.runtimeconfig.json", "Velopack.dll")
@@ -290,7 +296,7 @@ foreach ($Target in $Targets) {
     $AllowedRootFiles = @(
         "GrindStone.exe", "GrindStone.dll", "GrindStone.runtimeconfig.json", "GrindStone.deps.json",
         "GrindStone.Manager.exe", "GrindStone.Manager.dll", "GrindStone.Manager.runtimeconfig.json", "GrindStone.Manager.deps.json",
-        "Velopack.dll", "skua.swf", "AdvancedSkills.json", "QuestData.json", "ScriptDates.json"
+        "Velopack.dll", "skua.swf", "AdvancedSkills.json", "QuestData.json"
     )
 
     Get-ChildItem -Path $Target -File | Where-Object {

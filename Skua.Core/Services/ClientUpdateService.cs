@@ -14,7 +14,7 @@ public class ClientUpdateService : IClientUpdateService
     /// <summary>Velopack channel; must match <c>--channel</c> in release.yml / package-linux.sh.</summary>
     public static string Channel => ChannelFor(OperatingSystem.IsWindows(), RuntimeInformation.ProcessArchitecture, nightly: false);
 
-    /// <summary>Windows x64 keeps the short names it had before there were ARM64 builds, so installed clients keep updating.</summary>
+    /// <summary>Releases are x64 only. A client built on an ARM64 PC gets a channel of its own, so it is never offered an x64 update.</summary>
     public static string ChannelFor(bool windows, Architecture architecture, bool nightly)
     {
         string arch = architecture == Architecture.Arm64 ? "arm64" : "x64";

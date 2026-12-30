@@ -71,26 +71,6 @@ public partial class App : Application
         clientFiles.CreateDirectories();
         clientFiles.CreateFiles();
 
-        System.Threading.Tasks.Task.Run(async () =>
-        {
-            try
-            {
-                IGetScriptsService? getScripts = Ioc.Default.GetService<IGetScriptsService>();
-                if (getScripts is null)
-                    return;
-
-                await getScripts.GetScriptsAsync(null, default);
-
-                ISettingsService settings = Ioc.Default.GetRequiredService<ISettingsService>();
-                if (settings.Get<bool>("CheckBotScriptsUpdates") && settings.Get<bool>("AutoUpdateBotScripts")
-                    && (getScripts.Missing > 0 || getScripts.Outdated > 0))
-                {
-                    await ScriptStartupUpdater.DownloadMissingAndOutdatedAsync(getScripts, Ioc.Default.GetRequiredService<IDialogService>());
-                }
-            }
-            catch { }
-        });
-
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
             desktop.Startup += OnStartup;
@@ -321,16 +301,6 @@ public partial class App : Application
     {
         LauncherViewModel launcher = Ioc.Default.GetRequiredService<LauncherViewModel>();
         _ = launcher.LaunchSkua();
-    }
-
-    private void TrayUpdateScripts_Click(object? sender, EventArgs e)
-    {
-        StrongReferenceMessenger.Default.Send<UpdateScriptsMessage>(new(false));
-    }
-
-    private void TrayResetScripts_Click(object? sender, EventArgs e)
-    {
-        StrongReferenceMessenger.Default.Send<UpdateScriptsMessage>(new(true));
     }
 
     private void TrayCheckUpdate_Click(object? sender, EventArgs e)

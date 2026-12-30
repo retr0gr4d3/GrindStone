@@ -277,7 +277,7 @@
                                                 Height="24"
                                                 Padding="8,0"
                                                 VerticalAlignment="Center"
-                                                ToolTip.Tip="Browse and download scripts from repository"
+                                                ToolTip.Tip="Browse your scripts in Search Scripts"
                                                 Command="{Binding OpenScriptRepoForStepCommand}"
                                                 CommandParameter="{Binding SelectedStep}">
                                             <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">

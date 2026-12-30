@@ -16,14 +16,12 @@ namespace Skua.Manager.Avalonia.ViewModels;
 
 public partial class ClientUpdatesViewModel : BotControlViewModelBase
 {
-    public ClientUpdatesViewModel(IClientUpdateService updateService, IGetScriptsService scriptsService, IDialogService dialogService, ISettingsService settingsService)
+    public ClientUpdatesViewModel(IClientUpdateService updateService, IDialogService dialogService, ISettingsService settingsService)
         : base("Client Updates")
     {
-        StrongReferenceMessenger.Default.Register<ClientUpdatesViewModel, UpdateScriptsMessage>(this, ReceiveUpdateScriptsMessage);
         StrongReferenceMessenger.Default.Register<ClientUpdatesViewModel, CheckClientUpdateMessage>(this, CheckUpdate);
 
         _updateService = updateService;
-        _scriptsService = scriptsService;
         _dialogService = dialogService;
         _settingsService = settingsService;
         Current = ClientFileSources.AssemblyVersion;
@@ -38,17 +36,6 @@ public partial class ClientUpdatesViewModel : BotControlViewModelBase
             await recipient.Update();
     }
 
-    private async void ReceiveUpdateScriptsMessage(ClientUpdatesViewModel recipient, UpdateScriptsMessage message)
-    {
-        if (message.Reset)
-        {
-            await recipient.ResetScripts(default);
-            return;
-        }
-
-        await recipient.UpdateScripts(default);
-    }
-
     protected override void OnActivated()
     {
         if (Latest is null)
@@ -61,7 +48,6 @@ public partial class ClientUpdatesViewModel : BotControlViewModelBase
         base.OnDeactivated();
     }
 
-    private readonly IGetScriptsService _scriptsService;
     private readonly IDialogService _dialogService;
     private readonly ISettingsService _settingsService;
     private readonly IClientUpdateService _updateService;
@@ -138,82 +124,5 @@ public partial class ClientUpdatesViewModel : BotControlViewModelBase
         {
             IsBusy = false;
         }
-    }
-
-    [RelayCommand]
-    public async Task ResetScripts(CancellationToken token)
-    {
-        if (IsBusy)
-            return;
-
-        IsBusy = true;
-        Status = "Resetting scripts...";
-        try
-        {
-            string skuaPath = ClientFileSources.SkuaScriptsDIR;
-            if (Directory.Exists(skuaPath))
-                Directory.Delete(skuaPath, true);
-
-            Directory.CreateDirectory(skuaPath);
-
-            if (File.Exists(ClientFileSources.SkuaScriptsCommitFile))
-                File.Delete(ClientFileSources.SkuaScriptsCommitFile);
-
-            await UpdateScriptsCore(token);
-        }
-        catch (OperationCanceledException)
-        {
-            Status = "Reset cancelled.";
-        }
-        catch (Exception ex)
-        {
-            Status = $"Error resetting scripts: {ex.Message}";
-        }
-        finally
-        {
-            IsBusy = false;
-        }
-    }
-
-    [RelayCommand]
-    public async Task UpdateScripts(CancellationToken token)
-    {
-        if (IsBusy)
-            return;
-
-        IsBusy = true;
-        Status = "Updating scripts...";
-        try
-        {
-            await UpdateScriptsCore(token);
-        }
-        finally
-        {
-            IsBusy = false;
-            ProgressStatus = null;
-        }
-    }
-
-    private async Task UpdateScriptsCore(CancellationToken token)
-    {
-        try
-        {
-            await _scriptsService.RefreshScriptsAsync(_progress, token);
-            int count = await Task.Run(async () => await _scriptsService.DownloadAllWhereAsync(s => !s.Downloaded || s.Outdated));
-            ProgressStatus = $"Downloaded {count} scripts.";
-            Status = "Scripts are up to date.";
-        }
-        catch (OperationCanceledException)
-        {
-            ProgressStatus = "Task cancelled.";
-            Status = "Script update cancelled.";
-        }
-        catch (Exception ex)
-        {
-            ProgressStatus = "Update failed.";
-            Status = $"Error updating scripts: {ex.Message}";
-        }
-
-        await Task.Delay(1000);
     }
 }

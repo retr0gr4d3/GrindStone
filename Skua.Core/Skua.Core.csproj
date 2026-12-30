@@ -19,9 +19,6 @@
 
   <ItemGroup>
     <None Remove="SkuaImage.png" />
-    <None Update="ScriptDates.json">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
   </ItemGroup>
 
   <ItemGroup>

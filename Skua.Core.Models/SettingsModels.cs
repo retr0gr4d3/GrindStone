@@ -191,9 +191,6 @@ public class SharedSettings
     [JsonPropertyName("UpgradeRequired")]
     public bool UpgradeRequired { get; set; } = true;
 
-    [JsonPropertyName("CheckBotScriptsUpdates")]
-    public bool CheckBotScriptsUpdates { get; set; } = true;
-
     [JsonExtensionData]
     public Dictionary<string, object>? ExtensionData { get; set; }
 
@@ -289,7 +286,7 @@ public class ClientSettings
     public string NexusWebhookUrl { get; set; } = string.Empty;
 
     [JsonPropertyName("RemoteControlServerEnabled")]
-    public bool RemoteControlServerEnabled { get; set; } = true;
+    public bool RemoteControlServerEnabled { get; set; } // off by default: it has no password
 
     [JsonPropertyName("RemoteControlPort")]
     public int RemoteControlPort { get; set; } = 8088;
@@ -320,21 +317,6 @@ public class ClientSettings
 
     [JsonPropertyName("WebhookPingInterval")]
     public int WebhookPingInterval { get; set; } = 10;
-
-    [JsonPropertyName("CheckAdvanceSkillSetsUpdates")]
-    public bool CheckAdvanceSkillSetsUpdates { get; set; } = true;
-
-    [JsonPropertyName("AutoUpdateAdvanceSkillSetsUpdates")]
-    public bool AutoUpdateAdvanceSkillSetsUpdates { get; set; } = true;
-
-    [JsonPropertyName("AutoUpdateBotScripts")]
-    public bool AutoUpdateBotScripts { get; set; } = true;
-
-    [JsonPropertyName("CheckJunkItemsUpdates")]
-    public bool CheckJunkItemsUpdates { get; set; } = true;
-
-    [JsonPropertyName("AutoUpdateJunkItems")]
-    public bool AutoUpdateJunkItems { get; set; } = true;
 
     [JsonPropertyName("IgnoreGHAuth")]
     public bool IgnoreGHAuth { get; set; } = false;

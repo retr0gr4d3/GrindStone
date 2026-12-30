@@ -1,20 +1,18 @@
 # Builds the game player for Windows from the Mugetsu folder and puts it, with its license texts, where the
-# Skua.App.Avalonia build looks for it: player\<version>-windows\Mugetsu (ARM64: player\<version>-windows-arm64\Mugetsu).
+# Skua.App.Avalonia build looks for it: player\<version>-windows\Mugetsu.
 #
 #   powershell -ExecutionPolicy Bypass -File BuildTools\Build-Player.ps1          (normal, needs a CPU with AVX2)
 #   powershell -ExecutionPolicy Bypass -File BuildTools\Build-Player.ps1 -NoAvx2  (for CPUs without AVX2)
 #
-# Builds for x64 or ARM64, whichever the installed Rust toolchain is for; -Arch only checks that it's the expected one.
-#
 # Needs Rust (the version in Mugetsu\source\RUST_VERSION), the Visual C++ build tools, Java 17 or newer and git.
-param([switch]$NoAvx2, [ValidateSet('', 'x64', 'arm64')][string]$Arch = '')
+param([switch]$NoAvx2)
 
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $mugetsu = Join-Path $root 'Mugetsu'
 $source = Join-Path $mugetsu 'source'
 
-foreach ($tool in 'git', 'cargo', 'rustc', 'java') {
+foreach ($tool in 'git', 'cargo', 'java') {
     if (-not (Get-Command $tool -ErrorAction SilentlyContinue)) {
         throw "Building the game player needs '$tool' on PATH. See 'Building the game player' in BuildTools\README.md."
     }
@@ -27,15 +25,7 @@ if ((& cargo --version) -notmatch "^cargo $([regex]::Escape($rust))\b") {
 $version = [regex]::Match((Get-Content (Join-Path $source 'patches\skua.patch') -Raw), '[0-9.]+-grindstone\.[0-9]+').Value
 if (-not $version) { throw 'No player version found in Mugetsu\source\patches\skua.patch.' }
 
-$triple = [regex]::Match(((& rustc -vV) -join "`n"), 'host: (\S+)').Groups[1].Value
-$rustArch = if ($triple -like 'aarch64-*') { 'arm64' } else { 'x64' }
-if ($Arch -and $Arch -ne $rustArch) {
-    $wanted = if ($Arch -eq 'arm64') { "$rust-aarch64-pc-windows-msvc" } else { "$rust-x86_64-pc-windows-msvc" }
-    throw "An $Arch game player is needed, but the installed Rust ($triple) builds $rustArch ones. Run: rustup toolchain install $wanted; rustup default $wanted. (On Windows on Arm an x64 player works too: set SkuaPlayerArch=x64.)"
-}
-if ($NoAvx2 -and $rustArch -ne 'x64') { throw '-NoAvx2 is only for x64 players.' }
-
-$suffix = if ($rustArch -eq 'arm64') { '-arm64' } else { '' }
+$suffix = ''
 if ($NoAvx2) {
     $suffix = '-x86-64-v2'
     $env:MUGETSU_TARGET_CPU = 'x86-64-v2'

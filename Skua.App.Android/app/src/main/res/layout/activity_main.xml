@@ -1380,7 +1380,7 @@
                     android:layout_height="46dp"
                     android:layout_marginStart="8dp"
                     android:background="@drawable/bg_account_pill"
-                    android:text="UPDATE"
+                    android:text="RELOAD"
                     android:textColor="@color/white"
                     android:textSize="11sp"
                     android:textStyle="bold" />
@@ -2186,7 +2186,7 @@
                         android:layout_width="40dp"
                         android:layout_height="40dp"
                         android:background="@drawable/bg_box"
-                        android:text="REFRESH"
+                        android:text="RELOAD"
                         android:textSize="10sp"
                         android:textStyle="bold" />
                 </LinearLayout>
@@ -2243,7 +2243,7 @@
                         android:layout_width="40dp"
                         android:layout_height="40dp"
                         android:background="@drawable/bg_box"
-                        android:text="REFRESH"
+                        android:text="RELOAD"
                         android:textSize="10sp"
                         android:textStyle="bold" />
                 </LinearLayout>

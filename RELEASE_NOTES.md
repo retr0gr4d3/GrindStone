@@ -1,4 +1,32 @@
-# GrindStone v2.1.7
+## GrindStone v1.0.0
+
+The first release under GrindStone's own version number. It follows the 2.1.x builds listed below.
+
+### Plays SwordShine
+- The game, map files, login and server list come from `swordshine.online` instead of the official AQW.
+- Logging in with an account saved for AQW sends that name and password to SwordShine, so remove those and add your SwordShine accounts.
+
+### No More Skua Scripts
+- GrindStone no longer downloads or updates anything from the Skua scripts repository: no scripts, skill sets or junk item lists.
+- **Search Scripts** lists the scripts in your own Scripts folder (`%AppData%\GrindStone\Scripts`) and custom folder. The download, update and reset buttons, their options and the Manager's Scripts tab are gone.
+- Scripts you already have are kept, but scripts made for Skua ask for a Skua version (such as 1.4.4.4) and are refused.
+
+### Omniscope Makes Scripts for SwordShine
+- The merge shop and map quest generators, and the Core files they need, now come with GrindStone and read their data from SwordShine. They no longer use stored AQW answers.
+- The included CoreBots has no Skua updater, usage report or links to the official AQW. Loadouts can apply enhancements again without a download.
+- If you already had one of these files, yours is kept beside the new one as `.old`.
+
+### Remote Control Is Off by Default
+- The phone web page and Android app work after you turn on **Remote Control Server Enabled** in Options > Application and restart. It has no password, so only use it on a network you trust. If your settings already have it on, it stays on.
+
+### Allowed on SwordShine
+- The README and the About page no longer say that GrindStone may violate the game's terms of service. It is a client provided for SwordShine by one of its developers.
+
+### Class Skill Sets Included
+- A baseline of skill sets for 269 classes ships with GrindStone.
+- Your own sets go on top of it and are saved separately, so new versions can improve the baseline without touching them. Reset brings the baseline back.
+
+## GrindStone v2.1.7
 
 ## What's New in 2.1.7
 
@@ -46,7 +74,7 @@ Thanks to @stinxts for most of the work in this release.
 
 **Full Changelog**: https://github.com/Retr0gr4d3/GrindStone/compare/v2.1.6...v2.1.7
 
-# GrindStone v2.1.6
+## GrindStone v2.1.6
 
 ## What's New in 2.1.6
 
@@ -87,7 +115,7 @@ A live game intelligence plugin bundled with the client.
 
 **Full Changelog**: https://github.com/Retr0gr4d3/GrindStone/compare/v2.1.5...v2.1.6
 
-# GrindStone v2.1.5
+## GrindStone v2.1.5
 
 ## What's New in 2.1.5
 
@@ -124,7 +152,7 @@ Major updates and stability improvements for the GrindStone Android Controller a
 
 **Full Changelog**: https://github.com/Retr0gr4d3/GrindStone/compare/v2.1.4...v2.1.5
 
-# GrindStone v2.1.4
+## GrindStone v2.1.4
 
 # Fix ButlerV5 hang and Auto-Relogin issues
 shoutout jonjon and lil peezer 🙏 rest in peace
@@ -136,7 +164,7 @@ shoutout jonjon and lil peezer 🙏 rest in peace
 
 **Full Changelog**: https://github.com/Retr0gr4d3/GrindStone/compare/v2.1.3...v2.1.4
 
-# GrindStone: 2.1.3
+## GrindStone v2.1.3
 
 ## New
 - **Calendar** (Tools & Helpers): daily and weekly reset countdowns plus the current AQW boosts

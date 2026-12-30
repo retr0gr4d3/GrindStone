@@ -302,30 +302,6 @@ public class UnifiedSettingsService : ISettingsService
             if (int.TryParse(val?.ToString(), out int framerate))
                 newRoot.Client.AnimationFrameRate = framerate;
 
-        if (oldData.TryGetValue("CheckAdvanceSkillSetsUpdates", out val))
-            if (bool.TryParse(val?.ToString(), out bool check))
-                newRoot.Client.CheckAdvanceSkillSetsUpdates = check;
-
-        if (oldData.TryGetValue("AutoUpdateAdvanceSkillSetsUpdates", out val))
-            if (bool.TryParse(val?.ToString(), out bool autoUpdate))
-                newRoot.Client.AutoUpdateAdvanceSkillSetsUpdates = autoUpdate;
-
-        if (oldData.TryGetValue("AutoUpdateBotScripts", out val))
-            if (bool.TryParse(val?.ToString(), out bool autoUpdateScripts))
-                newRoot.Client.AutoUpdateBotScripts = autoUpdateScripts;
-
-        if (oldData.TryGetValue("CheckJunkItemsUpdates", out val))
-            if (bool.TryParse(val?.ToString(), out bool checkJunk))
-                newRoot.Client.CheckJunkItemsUpdates = checkJunk;
-
-        if (oldData.TryGetValue("AutoUpdateJunkItems", out val))
-            if (bool.TryParse(val?.ToString(), out bool autoUpdateJunk))
-                newRoot.Client.AutoUpdateJunkItems = autoUpdateJunk;
-
-        if (oldData.TryGetValue("CheckBotScriptsUpdates", out val))
-            if (bool.TryParse(val?.ToString(), out bool checkScripts))
-                newRoot.Shared.CheckBotScriptsUpdates = checkScripts;
-
         if (oldData.TryGetValue("IgnoreGHAuth", out val))
             if (bool.TryParse(val?.ToString(), out bool ignoreAuth))
                 newRoot.Client.IgnoreGHAuth = ignoreAuth;
@@ -393,10 +369,6 @@ public class UnifiedSettingsService : ISettingsService
 
         if (oldData.TryGetValue("ApplicationVersion", out val))
             newRoot.Shared.ApplicationVersion = val?.ToString() ?? ClientFileSources.AssemblyVersion;
-
-        if (oldData.TryGetValue("CheckBotScriptsUpdates", out val))
-            if (bool.TryParse(val?.ToString(), out bool checkScripts))
-                newRoot.Shared.CheckBotScriptsUpdates = checkScripts;
 
         if (oldData.TryGetValue("CustomBackgroundPath", out val))
             newRoot.Shared.CustomBackgroundPath = val?.ToString();

@@ -1054,12 +1054,10 @@ public class RemoteControlService : IRemoteControlService
                     {
                         var getScripts = _serviceProvider.GetService<IGetScriptsService>();
                         if (getScripts != null)
-                        {
-                            await getScripts.GetScriptsAsync(null, default).ConfigureAwait(false);
-                        }
+                            await getScripts.RefreshScriptsAsync().ConfigureAwait(false);
                     }
                     catch { }
-                    await SendJsonResponseAsync(stream, 200, RemoteActionResult.Ok("Scripts updated successfully")).ConfigureAwait(false);
+                    await SendJsonResponseAsync(stream, 200, RemoteActionResult.Ok("Script list refreshed")).ConfigureAwait(false);
                     return;
                 }
 
@@ -1281,7 +1279,7 @@ public class RemoteControlService : IRemoteControlService
 
                 case "/api/scripts/load":
                     if (method != "POST") { await SendMethodNotAllowedAsync(stream, "POST"); break; }
-                    var loadRes = await HandleLoadScriptAsync(body).ConfigureAwait(false);
+                    var loadRes = HandleLoadScript(body);
                     await SendJsonResponseAsync(stream, loadRes.success ? 200 : 400, loadRes).ConfigureAwait(false);
                     break;
 
@@ -1560,7 +1558,7 @@ public class RemoteControlService : IRemoteControlService
 
                 case "/api/fleet/load-script":
                     if (method != "POST") { await SendMethodNotAllowedAsync(stream, "POST"); break; }
-                    var flLoad = await HandleLoadScriptAsync(body).ConfigureAwait(false);
+                    var flLoad = HandleLoadScript(body);
                     await SendJsonResponseAsync(stream, flLoad.success ? 200 : 400, flLoad).ConfigureAwait(false);
                     break;
 
@@ -2455,184 +2453,51 @@ public class RemoteControlService : IRemoteControlService
             }
         }
 
-        string scriptsDir = ClientFileSources.SkuaScriptsDIR;
-        var existingLocalFiles = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        if (Directory.Exists(scriptsDir))
+        foreach (ScriptInfo s in LocalScriptCatalog.Read(ClientFileSources.SkuaScriptsDIR))
         {
-            try
+            // Filter out Core library / helper files
+            if (IsCoreScript(s.FileName, s.FilePath, s.Name))
+                continue;
+
+            string category = DetermineScriptCategory(s.FilePath);
+
+            // Every script is a local one
+            if (!string.IsNullOrWhiteSpace(categoryFilter)
+                && !categoryFilter.Equals("All", StringComparison.OrdinalIgnoreCase)
+                && !categoryFilter.Equals("Local", StringComparison.OrdinalIgnoreCase)
+                && !category.Equals(categoryFilter, StringComparison.OrdinalIgnoreCase))
             {
-                foreach (string filePath in Directory.EnumerateFiles(scriptsDir, "*.cs", SearchOption.AllDirectories))
-                {
-                    existingLocalFiles.Add(Path.GetFullPath(filePath));
-                }
+                continue;
             }
-            catch { }
-        }
 
-        // Try getting scripts from IGetScriptsService or scripts_cache.json
-        List<ScriptInfo>? repoScripts = null;
-        var getScripts = _serviceProvider.GetService<IGetScriptsService>();
-        if (getScripts?.Scripts != null && getScripts.Scripts.Count > 0)
-        {
-            repoScripts = getScripts.Scripts.ToList();
-        }
-        else if (File.Exists(ClientFileSources.SkuaScriptsCacheFile))
-        {
-            try
+            string desc = !string.IsNullOrWhiteSpace(s.Description) ? s.Description : $"Local script in {category}.";
+            string tags = s.Tags.Length > 0 ? string.Join(", ", s.Tags) : category;
+
+            if (!string.IsNullOrWhiteSpace(filter)
+                && !s.Name.Contains(filter, StringComparison.OrdinalIgnoreCase)
+                && !s.FileName.Contains(filter, StringComparison.OrdinalIgnoreCase)
+                && !category.Contains(filter, StringComparison.OrdinalIgnoreCase)
+                && !desc.Contains(filter, StringComparison.OrdinalIgnoreCase)
+                && !tags.Contains(filter, StringComparison.OrdinalIgnoreCase))
             {
-                string json = File.ReadAllText(ClientFileSources.SkuaScriptsCacheFile);
-                repoScripts = JsonConvert.DeserializeObject<List<ScriptInfo>>(json);
+                continue;
             }
-            catch { }
-        }
 
-        var seenPaths = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            DateTimeOffset modified = new(File.GetLastWriteTimeUtc(s.LocalFile));
 
-        if (repoScripts != null)
-        {
-            foreach (var s in repoScripts)
+            scripts.Add(new
             {
-                string fileName = s.FileName ?? Path.GetFileName(s.FilePath) ?? string.Empty;
-                string filePath = s.FilePath ?? string.Empty;
-                string name = s.Name ?? string.Empty;
-
-                // Filter out Core library / helper files
-                if (IsCoreScript(fileName, filePath, name))
-                    continue;
-
-                string relPath = filePath.Replace('\\', '/');
-                if (seenPaths.Contains(relPath))
-                    continue;
-                seenPaths.Add(relPath);
-
-                string category = DetermineScriptCategory(relPath);
-
-                if (!string.IsNullOrWhiteSpace(categoryFilter) && !categoryFilter.Equals("All", StringComparison.OrdinalIgnoreCase))
-                {
-                    if (!category.Equals(categoryFilter, StringComparison.OrdinalIgnoreCase))
-                        continue;
-                }
-
-                string desc = !string.IsNullOrWhiteSpace(s.Description) && !s.Description.Equals("null", StringComparison.OrdinalIgnoreCase)
-                    ? s.Description
-                    : $"Automated {category} script.";
-
-                string[] tagsArr = s.Tags != null && s.Tags.Length > 0 && !(s.Tags.Length == 1 && s.Tags[0] == "null")
-                    ? s.Tags
-                    : new[] { category };
-
-                string tagsStr = string.Join(", ", tagsArr);
-
-                string fullLocalPath = Path.GetFullPath(Path.Combine(scriptsDir, relPath.Replace('/', Path.DirectorySeparatorChar)));
-                bool isDownloaded = existingLocalFiles.Contains(fullLocalPath);
-                long lastModified = 0;
-                if (isDownloaded && File.Exists(fullLocalPath))
-                {
-                    try { lastModified = new DateTimeOffset(new FileInfo(fullLocalPath).LastWriteTimeUtc).ToUnixTimeMilliseconds(); } catch { }
-                }
-                if (lastModified == 0 && s.CreationDate.HasValue && s.CreationDate.Value != default)
-                {
-                    try { lastModified = new DateTimeOffset(s.CreationDate.Value.ToUniversalTime()).ToUnixTimeMilliseconds(); } catch { }
-                }
-                string dateStr = lastModified > 0 ? DateTimeOffset.FromUnixTimeMilliseconds(lastModified).LocalDateTime.ToString("yyyy-MM-dd") : string.Empty;
-
-                if (!string.IsNullOrWhiteSpace(filter))
-                {
-                    if (!name.Contains(filter, StringComparison.OrdinalIgnoreCase) &&
-                        !fileName.Contains(filter, StringComparison.OrdinalIgnoreCase) &&
-                        !category.Contains(filter, StringComparison.OrdinalIgnoreCase) &&
-                        !desc.Contains(filter, StringComparison.OrdinalIgnoreCase) &&
-                        !tagsStr.Contains(filter, StringComparison.OrdinalIgnoreCase))
-                    {
-                        continue;
-                    }
-                }
-
-                scripts.Add(new
-                {
-                    name = name,
-                    fileName = fileName,
-                    path = relPath,
-                    category = category,
-                    description = desc,
-                    tags = tagsStr,
-                    downloaded = isDownloaded,
-                    size = s.Size,
-                    last_modified = lastModified,
-                    date = dateStr
-                });
-            }
-        }
-
-        // Also enumerate any local files in Scripts folder not already in repo cache
-        if (Directory.Exists(scriptsDir))
-        {
-            try
-            {
-                foreach (string filePath in Directory.EnumerateFiles(scriptsDir, "*.cs", SearchOption.AllDirectories))
-                {
-                    string fileName = Path.GetFileName(filePath);
-                    string relPath = Path.GetRelativePath(scriptsDir, filePath).Replace(Path.DirectorySeparatorChar, '/');
-
-                    if (IsCoreScript(fileName, relPath, fileName))
-                        continue;
-
-                    if (seenPaths.Contains(relPath))
-                        continue;
-                    seenPaths.Add(relPath);
-
-                    string category = DetermineScriptCategory(relPath);
-
-                    if (!string.IsNullOrWhiteSpace(categoryFilter) && !categoryFilter.Equals("All", StringComparison.OrdinalIgnoreCase))
-                    {
-                        if (!category.Equals(categoryFilter, StringComparison.OrdinalIgnoreCase) &&
-                            !categoryFilter.Equals("Local", StringComparison.OrdinalIgnoreCase))
-                        {
-                            continue;
-                        }
-                    }
-
-                    string name = Path.GetFileNameWithoutExtension(fileName);
-                    string desc = $"Local script in {category}.";
-
-                    if (!string.IsNullOrWhiteSpace(filter))
-                    {
-                        if (!name.Contains(filter, StringComparison.OrdinalIgnoreCase) &&
-                            !fileName.Contains(filter, StringComparison.OrdinalIgnoreCase) &&
-                            !category.Contains(filter, StringComparison.OrdinalIgnoreCase))
-                        {
-                            continue;
-                        }
-                    }
-
-                    int size = 0;
-                    long lastModified = 0;
-                    try
-                    {
-                        var fi = new FileInfo(filePath);
-                        size = (int)fi.Length;
-                        lastModified = new DateTimeOffset(fi.LastWriteTimeUtc).ToUnixTimeMilliseconds();
-                    }
-                    catch { }
-
-                    string dateStr = lastModified > 0 ? DateTimeOffset.FromUnixTimeMilliseconds(lastModified).LocalDateTime.ToString("yyyy-MM-dd") : string.Empty;
-
-                    scripts.Add(new
-                    {
-                        name = name,
-                        fileName = fileName,
-                        path = relPath,
-                        category = category,
-                        description = desc,
-                        tags = "Local",
-                        downloaded = true,
-                        size = size,
-                        last_modified = lastModified,
-                        date = dateStr
-                    });
-                }
-            }
-            catch { }
+                name = s.Name,
+                fileName = s.FileName,
+                path = s.FilePath,
+                category = category,
+                description = desc,
+                tags = tags,
+                downloaded = true,
+                size = s.Size,
+                last_modified = modified.ToUnixTimeMilliseconds(),
+                date = modified.LocalDateTime.ToString("yyyy-MM-dd")
+            });
         }
 
         return new { count = scripts.Count, scripts };
@@ -2684,7 +2549,7 @@ public class RemoteControlService : IRemoteControlService
         return string.Empty;
     }
 
-    private async Task<string?> ResolveScriptPathAsync(string scriptPath)
+    private static string? ResolveScriptPath(string scriptPath)
     {
         if (string.IsNullOrWhiteSpace(scriptPath))
             return null;
@@ -2714,44 +2579,7 @@ public class RemoteControlService : IRemoteControlService
         }
         catch { }
 
-        // Attempt download from IGetScriptsService
-        bool downloaded = false;
-        try
-        {
-            var getScripts = _serviceProvider.GetService<IGetScriptsService>();
-            if (getScripts != null)
-            {
-                var info = getScripts.Scripts?.FirstOrDefault(s =>
-                    string.Equals(s.FilePath?.Replace('\\', '/'), scriptPath.Replace('\\', '/'), StringComparison.OrdinalIgnoreCase) ||
-                    string.Equals(s.FileName, Path.GetFileName(scriptPath), StringComparison.OrdinalIgnoreCase));
-                if (info != null)
-                {
-                    await getScripts.DownloadScriptAsync(info).ConfigureAwait(false);
-                    downloaded = File.Exists(fullPath);
-                }
-            }
-        }
-        catch { }
-
-        // Fallback: direct GitHub download
-        if (!downloaded && !File.Exists(fullPath))
-        {
-            try
-            {
-                string urlRel = scriptPath.Replace('\\', '/').TrimStart('/');
-                string rawUrl = $"https://raw.githubusercontent.com/auqw/Scripts/refs/heads/Skua/{urlRel}";
-                using var http = new HttpClient();
-                http.Timeout = TimeSpan.FromSeconds(15);
-                byte[] content = await http.GetByteArrayAsync(rawUrl).ConfigureAwait(false);
-                string? dir = Path.GetDirectoryName(fullPath);
-                if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir))
-                    Directory.CreateDirectory(dir);
-                await File.WriteAllBytesAsync(fullPath, content).ConfigureAwait(false);
-            }
-            catch { }
-        }
-
-        return File.Exists(fullPath) ? fullPath : null;
+        return null;
     }
 
     private async Task<RemoteActionResult> HandleStartScriptAsync(string body)
@@ -2763,7 +2591,7 @@ public class RemoteControlService : IRemoteControlService
         string scriptPath = ExtractScriptPathFromBody(body);
         if (!string.IsNullOrWhiteSpace(scriptPath))
         {
-            string? fullPath = await ResolveScriptPathAsync(scriptPath).ConfigureAwait(false);
+            string? fullPath = ResolveScriptPath(scriptPath);
             if (string.IsNullOrEmpty(fullPath) || !File.Exists(fullPath))
                 return RemoteActionResult.Fail($"Script file not found: {scriptPath}");
 
@@ -2851,7 +2679,7 @@ public class RemoteControlService : IRemoteControlService
         return RemoteActionResult.Ok(message, new { paused });
     }
 
-    private async Task<RemoteActionResult> HandleLoadScriptAsync(string body)
+    private RemoteActionResult HandleLoadScript(string body)
     {
         var manager = _serviceProvider.GetService<IScriptManager>();
         if (manager == null)
@@ -2861,7 +2689,7 @@ public class RemoteControlService : IRemoteControlService
         if (string.IsNullOrWhiteSpace(scriptPath))
             return RemoteActionResult.Fail("Script path missing");
 
-        string? fullPath = await ResolveScriptPathAsync(scriptPath).ConfigureAwait(false);
+        string? fullPath = ResolveScriptPath(scriptPath);
         if (string.IsNullOrEmpty(fullPath) || !File.Exists(fullPath))
             return RemoteActionResult.Fail($"Script file not found: {scriptPath}");
 
@@ -4744,17 +4572,12 @@ public class RemoteControlService : IRemoteControlService
                 const descHtml = s.description
                     ? `<div style="font-size:0.8rem; color:#94a3b8; margin-top:4px; line-height:1.3;">${s.description}</div>`
                     : '';
-                const dlBadge = s.downloaded
-                    ? `<span style="background:rgba(16,185,129,0.15); color:#34d399; font-size:0.7rem; padding:2px 6px; border-radius:4px; font-weight:600;">Downloaded</span>`
-                    : `<span style="background:rgba(255,255,255,0.08); color:#94a3b8; font-size:0.7rem; padding:2px 6px; border-radius:4px;">Cloud</span>`;
-
                 return `
                 <div class="script-item">
                     <div style="flex:1; min-width:0;">
                         <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
                             <span class="name">${s.name}</span>
                             <span class="cat">${s.category}</span>
-                            ${dlBadge}
                         </div>
                         ${descHtml}
                         ${tagsHtml}

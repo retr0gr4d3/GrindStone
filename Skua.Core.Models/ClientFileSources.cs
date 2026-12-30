@@ -36,11 +36,7 @@ public static class ClientFileSources
     public static string SkuaThemesDIR { get; } = Path.Combine(SkuaDIR, "themes");
     public static string SkuaOptionsDIR { get; } = Path.Combine(SkuaDIR, "options");
     public static string SkuaPluginsDIR { get; } = Path.Combine(SkuaDIR, "plugins");
-    public static string SkuaAdvancedSkillsFile { get; } = Path.Combine(SkuaDIR, "AdvancedSkills.json");
     public static string SkuaQuestsFile { get; } = Path.Combine(SkuaDIR, "QuestData.json");
-    public static string SkuaScriptsCommitFile { get; } = Path.Combine(SkuaDIR, "scripts-commit.txt");
-    public static string SkuaScriptDatesFile { get; } = Path.Combine(SkuaDIR, "ScriptDates.json");
-    public static string SkuaScriptsCacheFile { get; } = Path.Combine(SkuaDIR, "scripts_cache.json");
     public static string SkuaJunkItemsFile { get; } = Path.Combine(SkuaScriptsDIR, "JunkItems.json");
 
     private static bool _migrationAttempted;
