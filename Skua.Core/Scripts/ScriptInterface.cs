@@ -36,7 +36,7 @@ public class ScriptInterface : IScriptInterface, IScriptInterfaceManager, IDispo
     private volatile bool _watchdogSessionEstablished;
 
     public bool ShouldExit => Manager.ShouldExit;
-    public Version Version { get; }
+    public Version Version { get; } = typeof(ScriptInterface).Assembly.GetName().Version!;
 
     public IScriptStatus Manager { get; }
     public IFlashUtil Flash { get; }
@@ -156,13 +156,6 @@ public class ScriptInterface : IScriptInterface, IScriptInterfaceManager, IDispo
         UltraBossHelper = ultraBossHelper;
         Accounts = accounts;
         _settingsService = settingsService;
-
-        string applicationVersion = settingsService.Get("ApplicationVersion", "0.0.0.0");
-        int versionSuffix = applicationVersion.IndexOfAny(['-', '+']);
-        if (versionSuffix >= 0)
-            applicationVersion = applicationVersion[..versionSuffix];
-
-        Version = Version.Parse(applicationVersion);
 
         _stateChannel = new GameStateChannel(_ => { }, 100);
         _stateChannel.Start();

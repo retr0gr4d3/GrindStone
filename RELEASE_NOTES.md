@@ -1,3 +1,9 @@
+## GrindStone v1.0.2
+
+### Skua Scripts Are Accepted
+- Scripts that ask for Skua 1.4.5.0 or older in their header are no longer refused. GrindStone tells scripts and plugins that it is Skua 1.4.5.0, and keeps its own version number everywhere else.
+- Skua scripts were written for AQW, so some may need changes to work on SwordShine.
+
 ## GrindStone v1.0.1
 
 ### Game Updates

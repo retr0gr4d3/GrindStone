@@ -1,9 +1,12 @@
 using Skua.App.Avalonia.Services;
 using Skua.Core.Models;
 using Skua.Core.Models.GitHub;
+using Skua.Core.Scripts;
 using Skua.Core.Services;
 using System.IO;
 using System.Linq;
+using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 using Xunit;
 
@@ -89,5 +92,22 @@ public class LocalScriptTests : IDisposable
 
     [Fact]
     public void The_title_shows_the_version_that_was_built()
-        => Assert.Equal(AppTitle.Name, $"GrindStone {typeof(AppTitle).Assembly.GetName().Version!.ToString(3)}");
+        => Assert.Equal(AppTitle.Name, $"GrindStone {typeof(AppTitle).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion.Split('+')[0]}");
+
+    [Theory]
+    [InlineData("1.0.0.0", true)]
+    [InlineData("1.4.4.4", true)]
+    [InlineData("1.4.5.0", true)]
+    [InlineData("1.4.5.1", false)]
+    public void Scripts_for_Skua_up_to_1_4_5_0_pass_the_version_check(string required, bool accepted)
+    {
+        object manager = RuntimeHelpers.GetUninitializedObject(typeof(ScriptManager));
+        MethodInfo check = typeof(ScriptManager).GetMethod("CheckScriptVersionRequirement", BindingFlags.Instance | BindingFlags.NonPublic)!;
+
+        Exception? error = Record.Exception(() => check.Invoke(manager, [$"/*\nname: A\nversion: {required}\n*/"]));
+
+        Assert.Equal(accepted, error is null);
+        if (!accepted)
+            Assert.IsType<ScriptVersionException>(error!.InnerException);
+    }
 }

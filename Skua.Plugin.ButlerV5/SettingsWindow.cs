@@ -74,10 +74,12 @@ public sealed class SettingsWindow : Window
         description.Children.Add(_descTitle);
         description.Children.Add(_descBody);
 
-        Version? version = System.Reflection.Assembly.GetExecutingAssembly().GetName().Version;
+        // Not the assembly version, which is the Skua version
+        string? version = System.Reflection.CustomAttributeExtensions
+            .GetCustomAttribute<System.Reflection.AssemblyFileVersionAttribute>(System.Reflection.Assembly.GetExecutingAssembly())?.Version;
         TextBlock meta = AvaloniaUi.TextBlock(11, AvaloniaUi.SubText);
         meta.Margin = new Thickness(0, 16, 0, 0);
-        meta.Text = $"Author: l0newolf12\nVersion: {(version == null ? "?" : $"{version.Major}.{version.Minor}.{version.Build}")}";
+        meta.Text = $"Author: l0newolf12\nVersion: {version ?? "?"}";
         description.Children.Add(meta);
 
         Border descriptionBox = Panel(new ScrollViewer

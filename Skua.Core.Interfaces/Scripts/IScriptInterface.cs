@@ -225,7 +225,7 @@ public interface IScriptInterface
     bool ShouldExit { get; }
 
     /// <summary>
-    /// Current version of Skua.
+    /// The Skua version GrindStone is compatible with, not GrindStone's own version.
     /// </summary>
     Version Version { get; }
 

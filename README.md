@@ -73,7 +73,7 @@ GrindStone comes without ready-made farming scripts and never downloads any. You
 - Put `.cs` files in `%AppData%\GrindStone\Scripts`, or choose a custom folder in **Search Scripts**.
 - **Search Scripts** lists them with search, categories, pins and sorting.
 - Scripts are programs that run on your PC with your rights. Only run ones from people you trust.
-- Scripts written for Skua often ask for a newer Skua version in their header and are refused. They were also written for AQW, so expect to adapt them.
+- Scripts written for Skua 1.4.5.0 or older pass the version check in their header; ones that ask for a newer Skua are refused. They were written for AQW, so expect to adapt some of them.
 
 A few support files are included because Omniscope's generators, the scripts they write and Loadouts need them: `CoreBots.cs`, `CoreFarms.cs`, `CoreAdvanced.cs`, `CoreStory.cs` and `Tools/ForDevelopers`. GrindStone puts them in your Scripts folder. If an update replaces one that you changed, your copy is kept beside it as `.old`.
 
